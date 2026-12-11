@@ -46,7 +46,7 @@ function getDb(): Database.Database {
   const globalForDb = globalThis as unknown as { __appDb?: Database.Database };
   if (globalForDb.__appDb) { db = globalForDb.__appDb; return db; }
 
-  const dataDir = path.join(process.cwd(), "data");
+  const dataDir = process.env.TOOLS_DATA_DIR ? path.resolve(process.env.TOOLS_DATA_DIR) : path.join(process.cwd(), "data");
   if (!existsSync(dataDir)) mkdirSync(dataDir, { recursive: true });
 
   const instance = new Database(path.join(dataDir, "app.db"));

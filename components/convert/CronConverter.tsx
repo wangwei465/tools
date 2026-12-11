@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import { parseCron, MAX_PREVIEW } from "@/lib/convert/cron";
 import { CopyButton, ErrorBar, ConverterFrame } from "./shared";
 
@@ -11,9 +13,9 @@ import { CopyButton, ErrorBar, ConverterFrame } from "./shared";
  * 后者验证「它实际会在什么时候跑」——排障时两者缺一不可。
  */
 export function CronConverter() {
-  const [expr, setExpr] = useState("");
-  const [count, setCount] = useState("10");
-  const [baseTime, setBaseTime] = useState("");
+  const [expr, setExpr] = useSessionDraft("convert.CronConverter.expr", "");
+  const [count, setCount] = useSessionDraft("convert.CronConverter.count", "10");
+  const [baseTime, setBaseTime] = useSessionDraft("convert.CronConverter.baseTime", "");
 
   const result = useMemo(
     () => (expr.trim() ? parseCron(expr, Number(count), baseTime) : null),

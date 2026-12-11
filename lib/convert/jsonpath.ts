@@ -1,5 +1,6 @@
 import { JSONPath } from "jsonpath-plus";
 import { ConvertResult, ok, err, errMessage } from "./result";
+import { parseJsonText, stringifyJson, isLosslessNumber, isJsonObject } from "@/lib/shared/json";
 
 /**
  * JSONPath 提取核心。
@@ -63,16 +64,24 @@ export function evalJsonPath(jsonText: string, path: string): ConvertResult<Json
 
   let json: unknown;
   try {
-    json = JSON.parse(jsonText);
+    json = parseJsonText(jsonText);
   } catch (e) {
     return err(`JSON 解析失败：${errMessage(e)}`);
   }
 
   let raw: unknown;
   try {
+    const containsExactNumber = (value: unknown): boolean => isLosslessNumber(value) || (Array.isArray(value) ? value.some(containsExactNumber) : isJsonObject(value) ? Object.values(value).some(containsExactNumber) : false);
+    const filter = /\[\s*\?\s*\(/.test(path);
+    const literals = path.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, "").match(/\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g) ?? [];
+    if (filter && (containsExactNumber(json) || literals.some((literal) => isLosslessNumber(parseJsonText(literal))))) {
+      return err("文档包含无法由 number 精确表示的数值，暂不支持过滤表达式；请使用普通路径提取，以避免精度误判");
+    }
+    // Traverse scalar shapes, then recover each hit from the exact source by its path.
+    // LosslessNumber must not expose its internal fields to recursive JSONPath queries.
     raw = JSONPath({
       path: path.trim(),
-      json: json as object,
+      json: JSON.parse(jsonText) as object,
       resultType: "all",
       // 安全控制点：'safe' 使用最小脚本引擎（jsep）求值过滤表达式，符合 CSP。
       // 禁止改为 'native'——该模式走 eval/Function，正是本库两次 RCE（CWE-94）的成因。
@@ -85,7 +94,14 @@ export function evalJsonPath(jsonText: string, path: string): ConvertResult<Json
   const all = Array.isArray(raw) ? raw : [];
   const total = all.length;
   const truncated = total > MAX_RESULTS;
-  const hits = (truncated ? all.slice(0, MAX_RESULTS) : all).map(toHit);
+  const hits = (truncated ? all.slice(0, MAX_RESULTS) : all).map((node) => {
+    const hit = toHit(node);
+    let value = json;
+    for (const key of JSONPath.toPathArray(hit.path).slice(1)) {
+      value = value !== null && typeof value === "object" && Object.hasOwn(value, key) ? (value as Record<string, unknown>)[key] : undefined;
+    }
+    return { ...hit, value };
+  });
 
   return ok<JsonPathResult>({ hits, truncated, total });
 }
@@ -154,5 +170,5 @@ function toHit(node: unknown): JsonPathHit {
  */
 export function formatHitValue(v: unknown): string {
   if (v === undefined) return "undefined";
-  return JSON.stringify(v) ?? String(v);
+  return stringifyJson(v);
 }

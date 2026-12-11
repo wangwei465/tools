@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseJsonText, stringifyJson } from "@/lib/shared/json";
 import { resolveConnection } from "@/lib/datastore/resolve";
 import { describeEsError, esRequest, parseSearchResponse } from "@/lib/datastore/es";
 import {
@@ -59,7 +60,7 @@ interface QueryBody {
 export async function POST(request: Request) {
   let payload: QueryBody;
   try {
-    payload = (await request.json()) as QueryBody;
+    payload = parseJsonText(await request.text()) as unknown as QueryBody;
   } catch {
     return NextResponse.json({ ok: false, error: "请求体不是合法 JSON" }, { status: 400 });
   }
@@ -113,11 +114,11 @@ async function runEsQuery(conn: DatastoreConnection, payload: QueryBody) {
       // 深分页触顶等已在 describeEsError 内翻译为可读出路，不透出底层错误
       return NextResponse.json({ ok: false, error: describeEsError(res.status, res.body) });
     }
-    return NextResponse.json({
+    return new Response(stringifyJson({
       ok: true,
       result: parseSearchResponse(res.body),
       tookMs: res.tookMs,
-    });
+    }), { headers: { "content-type": "application/json; charset=utf-8" } });
   } catch (err) {
     return NextResponse.json({ ok: false, error: msg(err, "查询失败") });
   }

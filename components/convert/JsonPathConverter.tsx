@@ -1,25 +1,31 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import { evalJsonPath, formatHitValue } from "@/lib/convert/jsonpath";
 import { CodeArea, CopyButton, ErrorBar, ConverterFrame } from "./shared";
+import { stringifyJson } from "@/lib/shared/json";
+import { TransferMenu } from "@/components/shell/TransferMenu";
+import { useDebounced } from "@/components/shell/useDebounced";
 
 /** JSONPath 提取器：粘贴 JSON + 表达式，列出全部命中的值与路径。 */
 export function JsonPathConverter() {
-  const [text, setText] = useState("");
-  const [path, setPath] = useState("$");
+  const [text, setText] = useSessionDraft("convert.JsonPathConverter.text", "");
+  const [path, setPath] = useSessionDraft("convert.JsonPathConverter.path", "$");
+  const debouncedText = useDebounced(text), debouncedPath = useDebounced(path);
 
   const result = useMemo(() => {
-    if (!text.trim() || !path.trim()) return null;
-    return evalJsonPath(text, path);
-  }, [text, path]);
+    if (!debouncedText.trim() || !debouncedPath.trim()) return null;
+    return evalJsonPath(debouncedText, debouncedPath);
+  }, [debouncedText, debouncedPath]);
 
   const hits = result?.ok ? result.value!.hits : [];
   // 零命中是正常结果，用普通提示而非错误条呈现（与「表达式写错了」区分开）
   const zeroHit = result?.ok === true && hits.length === 0;
 
   const allValues = useMemo(
-    () => (hits.length ? JSON.stringify(hits.map((h) => h.value), null, 2) : ""),
+    () => (hits.length ? stringifyJson(hits.map((h) => h.value), 2) : ""),
     [hits],
   );
 
@@ -57,6 +63,7 @@ export function JsonPathConverter() {
               {result!.value!.truncated && `（已达上限，仅展示前 ${hits.length} 条）`}
             </span>
             <CopyButton text={allValues} label="复制全部值" />
+            <TransferMenu text={allValues} source="JSONPath 提取结果" scalarList />
           </div>
 
           <table className="conv-jp-table">

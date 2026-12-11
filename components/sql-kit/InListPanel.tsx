@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
 import {
   buildInList,
   DEFAULT_OPTIONS,
@@ -20,11 +21,11 @@ import {
 
 /** IN 列表生成：把一列值转成可直接粘进 IN (...) 的形式。 */
 export function InListPanel() {
-  const [input, setInput] = useState("");
-  const [quote, setQuote] = useState(DEFAULT_OPTIONS.quote);
-  const [dedupe, setDedupe] = useState(DEFAULT_OPTIONS.dedupe);
-  const [batchSize, setBatchSize] = useState("0");
-  const [splitMode, setSplitMode] = useState<SplitMode>(DEFAULT_OPTIONS.splitMode);
+  const [input, setInput] = useSessionDraft("sql.inlist.input", "");
+  const [quote, setQuote] = useSessionDraft("sql.inlist.quote", DEFAULT_OPTIONS.quote);
+  const [dedupe, setDedupe] = useSessionDraft("sql.inlist.dedupe", DEFAULT_OPTIONS.dedupe);
+  const [batchSize, setBatchSize] = useSessionDraft("sql.inlist.batchSize", "0");
+  const [splitMode, setSplitMode] = useSessionDraft<SplitMode>("sql.inlist.splitMode", DEFAULT_OPTIONS.splitMode);
 
   const options: InListOptions = {
     quote,

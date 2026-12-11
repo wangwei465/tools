@@ -1,5 +1,22 @@
 import { describe, it, expect } from "vitest";
 import { evalJsonPath, MAX_JSON_LENGTH, MAX_RESULTS } from "./jsonpath";
+import { stringifyJson } from "@/lib/shared/json";
+
+describe("精确数值提取", () => {
+  const source = '{"id":9007199254740993,"nested":{"value":1.0000000000000001}}';
+  it("保留长整数和小数值", () => {
+    expect(stringifyJson(evalJsonPath(source,"$.id").value!.hits[0].value)).toBe("9007199254740993");
+    expect(stringifyJson(evalJsonPath(source,"$..value").value!.hits[0].value)).toBe("1.0000000000000001");
+  });
+  it("递归查询不暴露包装对象的内部字段", () => {
+    const hits = evalJsonPath(source,"$..*").value!.hits;
+    expect(hits.map((hit) => hit.path).some((path) => path.includes("isLosslessNumber"))).toBe(false);
+    expect(evalJsonPath(source,"$..value").value!.hits).toHaveLength(1);
+  });
+  it("无法精确计算的过滤显式报错", () => {
+    expect(evalJsonPath(source,"$[?(@.id>1)]").error).toContain("精度");
+  });
+});
 
 /** 贴近真实场景的 ES 风格响应片段。 */
 const ES = JSON.stringify({

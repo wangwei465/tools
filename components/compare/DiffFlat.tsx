@@ -1,6 +1,7 @@
 "use client";
 
 import type { DiffEntry } from "@/lib/compare/jsonDiff";
+import { stringifyJson } from "@/lib/shared/json";
 
 interface Props {
   diffs: DiffEntry[];
@@ -14,7 +15,7 @@ const TYPE_META = {
 
 /** 将 JSON value 格式化为可读字符串，超长截断。 */
 function fmt(v: unknown): string {
-  const s = JSON.stringify(v);
+  const s = stringifyJson(v);
   return s.length > 80 ? s.slice(0, 80) + "…" : s;
 }
 

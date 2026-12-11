@@ -1,14 +1,16 @@
 "use client";
 
-import { useMemo, useState, ReactNode } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo, ReactNode } from "react";
 import { testRegex } from "@/lib/convert/regex";
 import { ErrorBar, ConverterFrame } from "./shared";
 
 /** 正则测试器：pattern + flags + 测试文本，高亮匹配并列出捕获分组。 */
 export function RegexConverter() {
-  const [pattern, setPattern] = useState("");
-  const [flags, setFlags] = useState("g");
-  const [text, setText] = useState("");
+  const [pattern, setPattern] = useSessionDraft("convert.RegexConverter.pattern", "");
+  const [flags, setFlags] = useSessionDraft("convert.RegexConverter.flags", "g");
+  const [text, setText] = useSessionDraft("convert.RegexConverter.text", "");
 
   const result = useMemo(() => {
     if (!pattern || !text) return null;

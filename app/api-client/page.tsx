@@ -138,6 +138,7 @@ export default function ApiClientPage() {
             headers: data.headers ?? {},
             body: data.body ?? "",
             timeMs: data.timeMs ?? 0,
+            ttfbMs: data.ttfbMs,
             size: data.size ?? 0,
             contentType: data.contentType ?? "",
           }

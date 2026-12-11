@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+import { SourceHint } from "@/components/shell/TransferMenu";
 import { JsonYamlConverter } from "@/components/convert/JsonYamlConverter";
 import { Base64Converter } from "@/components/convert/Base64Converter";
 import { UrlConverter } from "@/components/convert/UrlConverter";
@@ -37,14 +38,16 @@ const TABS = [
  * 切换标签仅换渲染的转换器，各转换器状态互不干扰。
  */
 export default function ConvertPage() {
-  const [active, setActive] = useState<(typeof TABS)[number]["key"]>("json-yaml");
-  const ActiveComp = TABS.find((t) => t.key === active)!.Comp;
+  const [active, setActive] = useSessionDraft<(typeof TABS)[number]["key"]>("convert.active", "json-yaml");
+  const [visited, setVisited] = useSessionDraft<string[]>("convert.visited", ["json-yaml"]);
+  const [source] = useSessionDraft("convert.source", "");
 
   return (
     <div className="conv-page">
       <div className="conv-header">
         <h1 className="conv-title">编码转换</h1>
         <p className="conv-desc">多合一开发者转换面板 · 纯本地计算，不上传任何数据。</p>
+        <SourceHint source={source} />
       </div>
 
       <div className="conv-tabs">
@@ -52,7 +55,7 @@ export default function ConvertPage() {
           <button
             key={t.key}
             className={`conv-tab${active === t.key ? " active" : ""}`}
-            onClick={() => setActive(t.key)}
+            onClick={() => { setActive(t.key); setVisited((v) => v.includes(t.key) ? v : [...v, t.key]); }}
           >
             {t.label}
           </button>
@@ -60,7 +63,7 @@ export default function ConvertPage() {
       </div>
 
       <div className="conv-body">
-        <ActiveComp />
+        {TABS.filter((t) => visited.includes(t.key) || t.key === active).map((t) => <div key={t.key} hidden={active !== t.key}><t.Comp /></div>)}
       </div>
     </div>
   );

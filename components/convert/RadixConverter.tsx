@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import {
   parseRadix,
   formatAll,
@@ -27,8 +29,8 @@ const PLACEHOLDER: Record<Radix, string> = {
  * 避免边输入边格式化把光标顶走。
  */
 export function RadixConverter() {
-  const [source, setSource] = useState<{ radix: Radix; text: string }>({ radix: 10, text: "" });
-  const [expr, setExpr] = useState("");
+  const [source, setSource] = useSessionDraft<{ radix: Radix; text: string }>("convert.RadixConverter.source", { radix: 10, text: "" });
+  const [expr, setExpr] = useSessionDraft("convert.RadixConverter.expr", "");
 
   const parsed = useMemo(
     () => (source.text.trim() ? parseRadix(source.text, source.radix) : null),

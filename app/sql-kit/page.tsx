@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+import { SourceHint } from "@/components/shell/TransferMenu";
 import { FillPanel } from "@/components/sql-kit/FillPanel";
 import { FormatPanel } from "@/components/sql-kit/FormatPanel";
 import { InListPanel } from "@/components/sql-kit/InListPanel";
@@ -22,7 +23,8 @@ const TABS = [
  * 切走再切回丢失的代价比多挂几个隐藏节点高得多。
  */
 export default function SqlKitPage() {
-  const [active, setActive] = useState<(typeof TABS)[number]["key"]>("fill");
+  const [active, setActive] = useSessionDraft<(typeof TABS)[number]["key"]>("sql.active", "fill");
+  const [source] = useSessionDraft("sql.source", "");
 
   return (
     <div className="sqlk-page">
@@ -34,6 +36,7 @@ export default function SqlKitPage() {
       </div>
 
       <div className="sqlk-tabs">
+        <SourceHint source={source} />
         {TABS.map((t) => (
           <button
             key={t.key}

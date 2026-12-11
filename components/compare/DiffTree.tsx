@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import type { DiffEntry } from "@/lib/compare/jsonDiff";
 import type { JsonValue } from "@/lib/compare/normalize";
+import { isJsonObject, joinJsonPath, stringifyJson } from "@/lib/shared/json";
 
 interface Props {
   left: JsonValue;
@@ -50,10 +51,10 @@ function buildTree(
 
   const allKeys = new Set<string>();
 
-  if (leftVal !== null && typeof leftVal === "object" && !Array.isArray(leftVal)) {
+  if (isJsonObject(leftVal)) {
     Object.keys(leftVal).forEach((k) => allKeys.add(k));
   }
-  if (rightVal !== null && typeof rightVal === "object" && !Array.isArray(rightVal)) {
+  if (isJsonObject(rightVal)) {
     Object.keys(rightVal as object).forEach((k) => allKeys.add(k));
   }
 
@@ -73,9 +74,9 @@ function buildTree(
     }
   } else if (allKeys.size > 0) {
     for (const k of Array.from(allKeys).sort()) {
-      const childPath = path === "" ? k : `${path}.${k}`;
-      const lv = leftVal !== null && typeof leftVal === "object" && !Array.isArray(leftVal) ? (leftVal as Record<string, JsonValue>)[k] : undefined;
-      const rv = rightVal !== null && typeof rightVal === "object" && !Array.isArray(rightVal) ? (rightVal as Record<string, JsonValue>)[k] : undefined;
+      const childPath = joinJsonPath(path, k);
+      const lv = isJsonObject(leftVal) && Object.hasOwn(leftVal, k) ? leftVal[k] : undefined;
+      const rv = isJsonObject(rightVal) && Object.hasOwn(rightVal, k) ? rightVal[k] : undefined;
       node.children.push(buildTree(lv, rv, k, childPath, diffMap));
     }
   }
@@ -92,7 +93,7 @@ const STATUS_COLOR: Record<NodeStatus, string> = {
 
 function fmt(v: JsonValue | undefined): string {
   if (v === undefined) return "";
-  const s = JSON.stringify(v);
+  const s = stringifyJson(v);
   return s.length > 60 ? s.slice(0, 60) + "…" : s;
 }
 
@@ -186,7 +187,7 @@ export function DiffTree({ left, right, diffs }: Props) {
 
   return (
     <div className="diff-tree">
-      {root.children.map((child, i) => (
+      {(root.children.length ? root.children : [root]).map((child, i) => (
         <TreeNodeRow key={i} node={child} depth={0} diffMap={diffMap} />
       ))}
     </div>

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Navigation } from "@/components/shell/Navigation";
+import { WorkbenchProvider } from "@/components/shell/WorkbenchProvider";
 
 export const metadata: Metadata = {
   title: "工具集",
@@ -15,10 +16,10 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body>
-        <div className="shell">
+        <WorkbenchProvider><div className="shell">
           <Navigation />
           <main className="shell-content">{children}</main>
-        </div>
+        </div></WorkbenchProvider>
 
         <style>{`
           .shell {

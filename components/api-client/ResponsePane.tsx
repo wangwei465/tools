@@ -9,6 +9,9 @@ import type { ResponseState } from "./types";
 import { cmTheme } from "./cmTheme";
 import { useFlash } from "./useFlash";
 import { evalJsonPath, formatHitValue } from "@/lib/convert/jsonpath";
+import { formatJsonText, stringifyJson } from "@/lib/shared/json";
+import { TransferMenu } from "@/components/shell/TransferMenu";
+import { useDebounced } from "@/components/shell/useDebounced";
 
 type RespTab = "body" | "headers" | "cookies" | "jsonpath";
 
@@ -27,7 +30,7 @@ function isBinary(ct: string): boolean {
 
 function prettyJson(text: string): string {
   try {
-    return JSON.stringify(JSON.parse(text), null, 2);
+    return formatJsonText(text);
   } catch {
     return text;
   }
@@ -64,6 +67,7 @@ export function ResponsePane({ response, sending }: Props) {
   const [tab, setTab] = useState<RespTab>("body");
   const [folded, setFolded] = useState(false);
   const [jsonPath, setJsonPath] = useState("$");
+  const debouncedPath = useDebounced(jsonPath);
   const [hint, flash] = useFlash();
   const viewRef = useRef<EditorView | null>(null);
   const extensions = useMemo(() => [cmTheme, json()], []);
@@ -82,9 +86,10 @@ export function ResponsePane({ response, sending }: Props) {
 
   // 求值目标始终是当前响应体：response.body 一变即对新响应重新求值，不残留上次结果
   const jpResult = useMemo(() => {
-    if (!isJson || !response?.body || !jsonPath.trim()) return null;
-    return evalJsonPath(response.body, jsonPath);
-  }, [isJson, response?.body, jsonPath]);
+    if (tab !== "jsonpath" || !isJson || !response?.body || !debouncedPath.trim()) return null;
+    return evalJsonPath(response.body, debouncedPath);
+  }, [tab, isJson, response?.body, debouncedPath]);
+  const prettyBody = useMemo(() => isJson ? prettyJson(response?.body ?? "") : response?.body ?? "", [isJson, response?.body]);
 
   if (sending) return <div className="apic-response apic-resp-empty">请求中…</div>;
   if (!response)
@@ -95,7 +100,6 @@ export function ResponsePane({ response, sending }: Props) {
   const binary = isBinary(contentType);
   const cookies = parseCookies(response.headers);
   const headerEntries = Object.entries(response.headers);
-  const prettyBody = isJson ? prettyJson(response.body) : response.body;
   const jpHits = jpResult?.ok ? jpResult.value!.hits : [];
 
   /** 复制展示中的内容（美化后文本），保证「所见即所复制」。 */
@@ -134,8 +138,9 @@ export function ResponsePane({ response, sending }: Props) {
           {response.status} {response.statusText}
         </span>
         <span className="apic-resp-meta">
-          {response.timeMs} ms · {formatSize(response.size)}
+          总耗时 {response.timeMs} ms{response.ttfbMs != null && ` · 首字节 ${response.ttfbMs} ms`} · {formatSize(response.size)}
         </span>
+        {!binary && <TransferMenu text={response.body} source="接口响应" />}
       </div>
 
       <div className="apic-subtabs">
@@ -246,6 +251,7 @@ export function ResponsePane({ response, sending }: Props) {
                 <div className="apic-jp-summary">
                   命中 {jpResult!.value!.total} 处
                   {jpResult!.value!.truncated && `（已达上限，仅展示前 ${jpHits.length} 条）`}
+                  <TransferMenu text={stringifyJson(jpHits.map((hit) => hit.value), 2)} source="接口响应 JSONPath 结果" scalarList />
                 </div>
                 <div className="apic-jp-list">
                   {jpHits.map((h, i) => (

@@ -5,6 +5,8 @@ import CodeMirror from "@uiw/react-codemirror";
 import { json } from "@codemirror/lang-json";
 import { cmTheme } from "@/components/api-client/cmTheme";
 import { EmptyState } from "@/components/datastore/shared";
+import { isJsonNumber, stringifyJson } from "@/lib/shared/json";
+import { TransferMenu } from "@/components/shell/TransferMenu";
 
 interface Props {
   docs: Array<Record<string, unknown>>;
@@ -46,7 +48,7 @@ export function ResultPanel({ docs, raw, columns: given, unit = "文档", emptyT
 
   const jsonText = useMemo(() => {
     try {
-      return JSON.stringify(raw, null, 2);
+      return stringifyJson(raw, 2);
     } catch {
       return String(raw);
     }
@@ -72,6 +74,7 @@ export function ResultPanel({ docs, raw, columns: given, unit = "文档", emptyT
           </button>
         ))}
         <div className="ds-spacer" />
+        <TransferMenu text={stringifyJson(docs, 2)} source="数据源查询结果" />
         <span className="ds-result-count">
           {docs.length} 条{unit}
         </span>
@@ -137,7 +140,7 @@ function Cell({ value, present }: { value: unknown; present: boolean }) {
   if (value === null || value === undefined) return <span className="ds-cell-null">NULL</span>;
   if (value === "") return <span className="ds-cell-empty">(empty)</span>;
 
-  if (typeof value === "object") {
+  if (typeof value === "object" && !isJsonNumber(value)) {
     const text = safeJson(value);
     return (
       <details className="ds-cell-nested">
@@ -151,7 +154,7 @@ function Cell({ value, present }: { value: unknown; present: boolean }) {
 
 function safeJson(value: unknown): string {
   try {
-    return JSON.stringify(value, null, 2);
+    return stringifyJson(value, 2);
   } catch {
     return String(value);
   }

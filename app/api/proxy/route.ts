@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { getTimeoutMs, getTokenConfig } from "@/lib/db";
+import { fetchText, HttpRequestError } from "@/lib/shared/http";
+import { parseJsonText, stringifyJson } from "@/lib/shared/json";
 
 /**
  * 接口代理：由服务端 GET 请求目标地址并回传响应，供"填 URL 直接比对"使用。
@@ -49,53 +51,32 @@ export async function POST(request: Request) {
   // 3. 发起请求（带超时）
   //    每次请求实时读取超时配置（DB > 环境变量 > 默认 30 分钟），前端修改后无需重启。
   const timeoutMs = getTimeoutMs();
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  let upstream: Response;
+  let result: Awaited<ReturnType<typeof fetchText>>;
   try {
-    upstream = await fetch(url, {
+    result = await fetchText(url, {
       method: "GET",
       headers,
-      signal: controller.signal,
       redirect: "follow",
-    });
+    }, { signal: request.signal, timeoutMs, maxBytes: MAX_BYTES, requireOk: true });
   } catch (err) {
-    clearTimeout(timer);
-    const aborted = err instanceof Error && err.name === "AbortError";
     return NextResponse.json(
-      { ok: false, error: aborted ? `请求超时（>${formatTimeout(timeoutMs)}）` : "请求目标地址失败" },
+      { ok: false, error: err instanceof HttpRequestError && err.code === "timeout" ? `请求超时（>${formatTimeout(timeoutMs)}）` : err instanceof Error ? err.message : "请求目标地址失败" },
       { status: 502 }
     );
   }
-  clearTimeout(timer);
-
-  // 4. 非 2xx 视为失败，不回填、不写历史
-  if (!upstream.ok) {
-    return NextResponse.json(
-      { ok: false, error: `目标接口返回 ${upstream.status} ${upstream.statusText}`.trim() },
-      { status: 502 }
-    );
-  }
-
-  // 5. 读取响应体并做大小上限校验
-  const text = await readWithLimit(upstream);
-  if (text === null) {
-    return NextResponse.json(
-      { ok: false, error: `响应体超过大小上限（${MAX_BYTES / 1024 / 1024}MB）` },
-      { status: 502 }
-    );
-  }
+  const { response: upstream, body: text, timeMs, ttfbMs } = result;
 
   // 6. 校验响应为合法 JSON：失败则不回填、不写历史
   let body: unknown;
   try {
-    body = JSON.parse(text);
+    body = parseJsonText(text);
   } catch {
     return NextResponse.json({ ok: false, error: "接口响应不是合法 JSON" }, { status: 422 });
   }
 
   // 7. 成功：直接返回 body，不自动写历史（由用户点"保存"显式命名后再写）
-  return NextResponse.json({ ok: true, status: upstream.status, body });
+  // body retains the existing object protocol; bodyText lets the client avoid native re-parsing.
+  return new Response(stringifyJson({ ok: true, status: upstream.status, body, bodyText: stringifyJson(body, 2), timeMs, ttfbMs }), { headers: { "content-type": "application/json; charset=utf-8" } });
 }
 
 /** 将超时毫秒数格式化为便于阅读的时长文案（整分钟显示分钟，否则显示秒）。 */
@@ -130,29 +111,4 @@ function mergeHeaders(sideHeaders: Record<string, string>): Record<string, strin
   }
 
   return merged;
-}
-
-/**
- * 读取响应体文本，累计字节超过上限则中止并返回 null。
- * 逐块累计避免一次性缓冲超大响应。
- */
-async function readWithLimit(res: Response): Promise<string | null> {
-  if (!res.body) return await res.text();
-
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      total += value.byteLength;
-      if (total > MAX_BYTES) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-  }
-  return Buffer.concat(chunks).toString("utf-8");
 }

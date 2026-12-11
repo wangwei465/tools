@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import { timestampToDate, dateToTimestamp, nowMillis, TsUnit } from "@/lib/convert/datetime";
 import { CopyButton, ErrorBar, ConverterFrame } from "./shared";
 
@@ -8,9 +10,9 @@ type Direction = "ts2date" | "date2ts";
 
 /** 时间戳 ⇔ 日期互转。时间戳侧支持秒/毫秒，日期侧同时给出本地与 UTC。 */
 export function DateTimeConverter() {
-  const [direction, setDirection] = useState<Direction>("ts2date");
-  const [unit, setUnit] = useState<TsUnit>("ms");
-  const [input, setInput] = useState("");
+  const [direction, setDirection] = useSessionDraft<Direction>("convert.DateTimeConverter.direction", "ts2date");
+  const [unit, setUnit] = useSessionDraft<TsUnit>("convert.DateTimeConverter.unit", "ms");
+  const [input, setInput] = useSessionDraft("convert.DateTimeConverter.input", "");
 
   const tsResult = useMemo(
     () => (direction === "ts2date" && input.trim() ? timestampToDate(input, unit) : null),

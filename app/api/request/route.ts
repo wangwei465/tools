@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { WireEnvelope, WireBody } from "@/components/api-client/types";
+import { fetchText } from "@/lib/shared/http";
 
 /**
  * 通用请求代理：代表前端向任意目标接口发起任意方法的请求，规避浏览器 CORS。
@@ -64,37 +65,21 @@ export async function POST(request: Request) {
   }
 
   // 4. 发起请求（AbortController 超时 + 打点计时）
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  const t0 = Date.now();
-  let upstream: Response;
+  let result: Awaited<ReturnType<typeof fetchText>>;
   try {
-    upstream = await fetch(url, {
+    result = await fetchText(url, {
       method,
       headers,
       body,
-      signal: controller.signal,
       redirect: "follow",
-    });
+    }, { signal: request.signal, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES });
   } catch (err) {
-    clearTimeout(timer);
-    const aborted = err instanceof Error && err.name === "AbortError";
     return NextResponse.json(
-      { ok: false, error: aborted ? `请求超时（>${TIMEOUT_MS / 1000}s）` : "请求目标地址失败" },
+      { ok: false, error: err instanceof Error ? err.message : "请求目标地址失败" },
       { status: 200 }
     );
   }
-  clearTimeout(timer);
-  const timeMs = Date.now() - t0;
-
-  // 5. 读取响应体（大小上限）——不做 JSON 校验，原样文本
-  const text = await readWithLimit(upstream);
-  if (text === null) {
-    return NextResponse.json(
-      { ok: false, error: `响应体超过大小上限（${MAX_BYTES / 1024 / 1024}MB）` },
-      { status: 200 }
-    );
-  }
+  const { response: upstream, body: text, timeMs, ttfbMs, size } = result;
 
   // 6. 响应 Header → 普通对象
   const respHeaders: Record<string, string> = {};
@@ -110,7 +95,8 @@ export async function POST(request: Request) {
     headers: respHeaders,
     body: text,
     timeMs,
-    size: Buffer.byteLength(text, "utf-8"),
+    ttfbMs,
+    size,
     contentType: upstream.headers.get("content-type") ?? "",
   });
 }
@@ -155,29 +141,4 @@ function buildBody(
   }
 
   return undefined;
-}
-
-/**
- * 读取响应体文本，累计字节超过上限则中止并返回 null。
- * 逐块累计，避免一次性缓冲超大响应。
- */
-async function readWithLimit(res: Response): Promise<string | null> {
-  if (!res.body) return await res.text();
-
-  const reader = res.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
-      total += value.byteLength;
-      if (total > MAX_BYTES) {
-        await reader.cancel();
-        return null;
-      }
-      chunks.push(value);
-    }
-  }
-  return Buffer.concat(chunks).toString("utf-8");
 }

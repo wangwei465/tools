@@ -11,6 +11,7 @@
  * 可用不同版本的响应样本直接单测。
  */
 import { parseExtra, type DatastoreConnection, type EsField, type EsIndexInfo, type EsSearchResult } from "./types";
+import { parseJsonText, stringifyJson } from "@/lib/shared/json";
 
 /** 默认请求超时：排查工具宁可快速失败也不让页面长时间空转。 */
 const DEFAULT_TIMEOUT_MS = 15000;
@@ -96,14 +97,14 @@ export async function esRequest(
         ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
         ...authHeaders(conn),
       },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      ...(body !== undefined ? { body: stringifyJson(body) } : {}),
       signal: controller.signal,
     });
 
     const text = await res.text();
     let parsed: unknown = text;
     try {
-      parsed = text ? JSON.parse(text) : null;
+      parsed = text ? parseJsonText(text) : null;
     } catch {
       /* 非 JSON 响应原样保留文本 */
     }

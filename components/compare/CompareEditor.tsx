@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import CodeMirror, { EditorView } from "@uiw/react-codemirror";
 import { json, jsonParseLinter } from "@codemirror/lang-json";
 import { linter } from "@codemirror/lint";
+import { formatJsonText } from "@/lib/shared/json";
 
 interface Props {
   /** 当前文本内容 */
@@ -32,8 +33,7 @@ export function CompareEditor({ value, onChange, side, jsonMode }: Props) {
   const handleFormat = useCallback(() => {
     if (!jsonMode) return;
     try {
-      const parsed = JSON.parse(value);
-      onChange(JSON.stringify(parsed, null, 2));
+      onChange(formatJsonText(value));
       setIsCompressed(false);
     } catch {
       // 非法 JSON：不操作，让 linter 标注错误
@@ -44,12 +44,11 @@ export function CompareEditor({ value, onChange, side, jsonMode }: Props) {
   const handleToggleCompress = useCallback(() => {
     if (!jsonMode) return;
     try {
-      const parsed = JSON.parse(value);
       if (isCompressed) {
-        onChange(JSON.stringify(parsed, null, 2));
+        onChange(formatJsonText(value));
         setIsCompressed(false);
       } else {
-        onChange(JSON.stringify(parsed));
+        onChange(formatJsonText(value, 0));
         setIsCompressed(true);
       }
     } catch {
@@ -78,10 +77,15 @@ export function CompareEditor({ value, onChange, side, jsonMode }: Props) {
       }),
     ];
     if (jsonMode) {
-      return [...base, json(), linter(jsonParseLinter())];
+      return [...base, json(), linter(jsonParseLinter()), EditorView.domEventHandlers({ paste: (_event, view) => {
+        setTimeout(() => {
+          try { onChange(formatJsonText(view.state.doc.toString())); } catch { /* Preserve invalid input. */ }
+        }, 0);
+        return false;
+      } })];
     }
     return base;
-  }, [jsonMode]);
+  }, [jsonMode, onChange]);
 
   return (
     <div className="editor-wrapper">

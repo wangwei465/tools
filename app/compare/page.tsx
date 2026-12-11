@@ -8,6 +8,11 @@ import { RequestBar } from "@/components/compare/RequestBar";
 import { TokenSettings } from "@/components/compare/TokenSettings";
 import { HistoryManager } from "@/components/compare/HistoryManager";
 import { useCompare, type CompareMode } from "@/components/compare/useCompare";
+import { RuleSettings } from "@/components/compare/RuleSettings";
+import { hasCompareRules } from "@/lib/compare/rules";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+import { SourceHint } from "@/components/shell/TransferMenu";
+import { stringifyJson } from "@/lib/shared/json";
 
 /**
  * 数据比对工具主页面（任务 2.1–2.3）。
@@ -23,7 +28,18 @@ export default function ComparePage() {
     setLeftText,
     setRightText,
     handleModeChange,
+    rules, setRules, pending,
   } = useCompare();
+  const [leftSource] = useSessionDraft("compare.left.source", "");
+  const [rightSource] = useSessionDraft("compare.right.source", "");
+  let rulesActive = false;
+  try { rulesActive = hasCompareRules(rules); } catch { rulesActive = true; }
+  const downloadReport = () => {
+    const text = stringifyJson({ generatedAt: new Date().toISOString(), rules, equal: state.isEqual, truncated: state.truncated, hashes: { left: state.left.hash, right: state.right.hash }, sources: { left: leftSource, right: rightSource }, diffs: state.diffs }, 2);
+    const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    const link = document.createElement("a"); link.href = url; link.download = "compare-report.json"; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
 
   // 编辑器区高度占比（0.2–0.8），可通过分隔条拖拽调整。
   // 默认 0.42：既能看到输入的原始 JSON，又给差异结果留足空间。
@@ -64,47 +80,8 @@ export default function ComparePage() {
     };
   }, []);
 
-  // JSON 模式粘贴后自动格式化：监听粘贴事件，尝试美化
-  const autoFormat = useCallback(
-    (text: string, setter: (v: string) => void) => {
-      if (state.mode !== "json") return text;
-      try {
-        const parsed = JSON.parse(text.trim());
-        const formatted = JSON.stringify(parsed, null, 2);
-        setter(formatted);
-        return formatted;
-      } catch {
-        // 非法 JSON：不格式化，原样设置
-        setter(text);
-        return text;
-      }
-    },
-    [state.mode]
-  );
-
-  const handleLeftChange = useCallback(
-    (v: string) => {
-      // CodeMirror onChange 是逐键触发；粘贴大文本时同样触发，
-      // 只有当内容是合法 JSON 时才格式化（避免打字过程中频繁格式化）
-      if (state.mode === "json") {
-        autoFormat(v, setLeftText);
-      } else {
-        setLeftText(v);
-      }
-    },
-    [state.mode, autoFormat, setLeftText]
-  );
-
-  const handleRightChange = useCallback(
-    (v: string) => {
-      if (state.mode === "json") {
-        autoFormat(v, setRightText);
-      } else {
-        setRightText(v);
-      }
-    },
-    [state.mode, autoFormat, setRightText]
-  );
+  const handleLeftChange = setLeftText;
+  const handleRightChange = setRightText;
 
   // 接口请求成功后回填：代理已返回格式化 JSON，直接写入即可触发比对
   const handleLeftFilled = useCallback(
@@ -155,6 +132,13 @@ export default function ComparePage() {
           ⚙ 统一请求设置
         </button>
       </div>
+      {state.mode === "json" && <RuleSettings rules={rules} onChange={setRules} />}
+      {state.mode === "json" && <div className="compare-report-bar">
+        <span>{pending ? "正在计算…" : rulesActive ? "当前按自定义规则比对" : "当前精确比对"}</span>
+        <button className="btn-tool" disabled={pending || state.isEqual === null || !!state.error} onClick={downloadReport}>导出差异报告</button>
+        {state.truncated && <span className="error-msg">差异过多，仅展示前 5,000 项；报告已标记截断</span>}
+        {state.error && <span className="error-msg">{state.error}</span>}
+      </div>}
 
       {/* 可拖拽的上下分栏区：上=编辑器+Hash，下=差异结果 */}
       <div className="compare-split" ref={containerRef}>
@@ -162,6 +146,7 @@ export default function ComparePage() {
         <div className="split-top" style={{ flexGrow: editorRatio }}>
           <div className="compare-editors">
             <div className="editor-column">
+              <SourceHint source={leftSource} />
               {state.mode === "json" && (
                 <RequestBar side="left" onFilled={handleLeftFilled} />
               )}
@@ -173,6 +158,7 @@ export default function ComparePage() {
               />
             </div>
             <div className="editor-column">
+              <SourceHint source={rightSource} />
               {state.mode === "json" && (
                 <RequestBar side="right" onFilled={handleRightFilled} />
               )}
@@ -187,7 +173,9 @@ export default function ComparePage() {
           <HashPanel
             leftHash={state.left.hash}
             rightHash={state.right.hash}
-            isEqual={state.isEqual}
+            isEqual={pending ? null : state.isEqual}
+            rulesActive={rulesActive && state.mode === "json"}
+            pending={pending}
           />
         </div>
 
@@ -202,7 +190,7 @@ export default function ComparePage() {
 
         {/* 下半：差异结果区 */}
         <div className="split-bottom" style={{ flexGrow: 1 - editorRatio }}>
-          <DiffPanel
+          {pending ? <div className="diff-placeholder">正在计算…</div> : state.error ? <div className="diff-error-hint">{state.error}</div> : <DiffPanel
             mode={state.mode}
             diffs={state.diffs}
             leftParsed={state.left.parsed}
@@ -211,7 +199,8 @@ export default function ComparePage() {
             rightText={rightText}
             leftError={state.left.error}
             rightError={state.right.error}
-          />
+            ready={state.left.valid && state.right.valid}
+          />}
         </div>
       </div>
 

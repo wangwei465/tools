@@ -11,6 +11,7 @@
  */
 
 import type { JsonValue } from "./normalize";
+import { isJsonObject, isJsonNumber, joinJsonPath, stringifyJson, numbersWithinTolerance } from "@/lib/shared/json";
 
 export type DiffType = "changed" | "added" | "removed";
 
@@ -25,12 +26,7 @@ export interface DiffEntry {
 }
 
 /** 拼接子路径：对象用 .key，数组用 [index]。 */
-function joinPath(base: string, key: string | number): string {
-  if (typeof key === "number") {
-    return base === "" ? `[${key}]` : `${base}[${key}]`;
-  }
-  return base === "" ? key : `${base}.${key}`;
-}
+const joinPath = joinJsonPath;
 
 /** 展示用的路径：根路径显示为 (root)。 */
 function displayPath(path: string): string {
@@ -38,7 +34,7 @@ function displayPath(path: string): string {
 }
 
 function isObject(v: JsonValue | undefined): v is { [key: string]: JsonValue } {
-  return v !== null && typeof v === "object" && !Array.isArray(v);
+  return isJsonObject(v);
 }
 
 /**
@@ -49,8 +45,11 @@ function walk(
   left: JsonValue | undefined,
   right: JsonValue | undefined,
   path: string,
-  out: DiffEntry[]
+  out: DiffEntry[],
+  tolerance: string,
+  maxResults: number
 ): void {
+  if (out.length > maxResults) return;
   // 一侧缺失
   if (left === undefined && right !== undefined) {
     out.push({ path: displayPath(path), type: "added", right });
@@ -68,7 +67,8 @@ function walk(
   if (isObject(left) && isObject(right)) {
     const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
     for (const key of Array.from(keys).sort()) {
-      walk(left[key], right[key], joinPath(path, key), out);
+      walk(Object.hasOwn(left, key) ? left[key] : undefined, Object.hasOwn(right, key) ? right[key] : undefined, joinPath(path, key), out, tolerance, maxResults);
+      if (out.length > maxResults) break;
     }
     return;
   }
@@ -81,14 +81,16 @@ function walk(
         i < left.length ? left[i] : undefined,
         i < right.length ? right[i] : undefined,
         joinPath(path, i),
-        out
+        out, tolerance, maxResults
       );
+      if (out.length > maxResults) break;
     }
     return;
   }
 
   // 类型不同，或同为基本类型：直接按规范化字符串比较值
-  if (JSON.stringify(left) !== JSON.stringify(right)) {
+  if (isJsonNumber(left) && isJsonNumber(right) && numbersWithinTolerance(left, right, tolerance)) return;
+  if (stringifyJson(left) !== stringifyJson(right)) {
     out.push({ path: displayPath(path), type: "changed", left, right });
   }
 }
@@ -97,8 +99,8 @@ function walk(
  * 比较两个 JSON 值，返回差异列表（已按路径排序、稳定）。
  * 无差异时返回空数组。
  */
-export function diffJson(left: JsonValue, right: JsonValue): DiffEntry[] {
+export function diffJson(left: JsonValue, right: JsonValue, tolerance = "0", maxResults = 10_000): DiffEntry[] {
   const out: DiffEntry[] = [];
-  walk(left, right, "", out);
+  walk(left, right, "", out, tolerance, maxResults);
   return out;
 }

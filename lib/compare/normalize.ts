@@ -10,13 +10,8 @@
  * 因此 hash 相等、判定为一致。
  */
 
-export type JsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+import { parseJsonText, stringifyJson, isJsonObject, isJsonNumber, canonicalNumber, type JsonValue } from "@/lib/shared/json";
+export type { JsonValue } from "@/lib/shared/json";
 
 /**
  * 递归地对对象 key 排序，数组保持原顺序。
@@ -27,8 +22,9 @@ export function sortKeysDeep(value: JsonValue): JsonValue {
     // 数组顺序敏感：仅递归元素，不重排。
     return value.map((item) => sortKeysDeep(item));
   }
-  if (value !== null && typeof value === "object") {
-    const sorted: { [key: string]: JsonValue } = {};
+  if (isJsonNumber(value)) return canonicalNumber(value);
+  if (isJsonObject(value)) {
+    const sorted: { [key: string]: JsonValue } = Object.create(null);
     for (const key of Object.keys(value).sort()) {
       sorted[key] = sortKeysDeep(value[key]);
     }
@@ -42,7 +38,7 @@ export function sortKeysDeep(value: JsonValue): JsonValue {
  * 该字符串是 hash 的输入。
  */
 export function canonicalize(value: JsonValue): string {
-  return JSON.stringify(sortKeysDeep(value));
+  return stringifyJson(sortKeysDeep(value));
 }
 
 export interface ParseResult {
@@ -62,7 +58,17 @@ export function parseJson(text: string): ParseResult {
     return { ok: false, error: "内容为空" };
   }
   try {
-    return { ok: true, value: JSON.parse(trimmed) as JsonValue };
+    if (text.length > 1_000_000) return { ok: false, error: "输入超过 1,000,000 字符上限，请分批处理" };
+    // Check nesting before invoking a recursive parser.
+    let depth = 0, quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; }
+      else if (c === '"') quoted = true;
+      else if (c === "{" || c === "[") { if (++depth > 64) return { ok: false, error: "JSON 嵌套超过 64 层上限" }; }
+      else if (c === "}" || c === "]") depth--;
+    }
+    return { ok: true, value: parseJsonText(trimmed) };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : "无效的 JSON" };
   }
