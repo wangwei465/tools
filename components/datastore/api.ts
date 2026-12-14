@@ -1,4 +1,5 @@
 "use client";
+import { parseJsonText, stringifyJson } from "@/lib/shared/json";
 
 /**
  * 数据源·前端 API 封装。
@@ -24,9 +25,9 @@ async function req<T>(url: string, method: string, body?: unknown): Promise<T> {
   const res = await fetch(url, {
     method,
     headers: { "Content-Type": "application/json" },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body !== undefined ? { body: stringifyJson(body) } : {}),
   });
-  return (await res.json()) as T;
+  return parseJsonText(await res.text()) as T;
 }
 
 const post = <T,>(url: string, body: unknown) => req<T>(url, "POST", body);

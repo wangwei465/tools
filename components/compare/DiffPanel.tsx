@@ -19,6 +19,7 @@ interface Props {
   /** 某侧内容存在解析错误 */
   leftError: string | null;
   rightError: string | null;
+  ready: boolean;
 }
 
 /**
@@ -35,6 +36,7 @@ export function DiffPanel({
   rightText,
   leftError,
   rightError,
+  ready,
 }: Props) {
   const [view, setView] = useState<ViewMode>("flat");
   const isJsonMode = mode === "json";
@@ -82,10 +84,10 @@ export function DiffPanel({
         )}
 
         {/* 正常结果 */}
-        {!hasError && isJsonMode && leftParsed !== null && rightParsed !== null && (
+        {!hasError && isJsonMode && ready && (
           view === "flat"
             ? <DiffFlat diffs={diffs} />
-            : <DiffTree left={leftParsed} right={rightParsed} diffs={diffs} />
+            : <DiffTree left={leftParsed!} right={rightParsed!} diffs={diffs} />
         )}
 
         {!hasError && !isJsonMode && (
@@ -93,7 +95,7 @@ export function DiffPanel({
         )}
 
         {/* 两侧均为空 */}
-        {!hasError && isJsonMode && leftParsed === null && rightParsed === null && (
+        {!hasError && isJsonMode && !ready && (
           <div className="diff-placeholder">在上方粘入内容后自动比对</div>
         )}
       </div>

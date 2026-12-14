@@ -5,22 +5,24 @@ interface Props {
   rightHash: string | null;
   /** null 表示尚未计算（有侧内容非法或为空） */
   isEqual: boolean | null;
+  rulesActive?: boolean;
+  pending?: boolean;
 }
 
 /**
  * 展示左右两侧 hash 值与一致性结论。
  * 纯展示组件，不含任何计算逻辑（hash 由上层计算后传入）。
  */
-export function HashPanel({ leftHash, rightHash, isEqual }: Props) {
+export function HashPanel({ leftHash, rightHash, isEqual, rulesActive = false, pending = false }: Props) {
   return (
     <div className="hash-panel">
       <div className="hash-row">
         <HashItem label="左侧 SHA-256" hash={leftHash} />
         <div className="hash-verdict">
           {isEqual === null ? (
-            <span className="verdict-pending">— 等待输入 —</span>
+            <span className="verdict-pending">{pending ? "正在计算…" : "— 等待输入 —"}</span>
           ) : isEqual ? (
-            <span className="verdict-equal">✓ 完全一致</span>
+            <span className="verdict-equal">{rulesActive ? "✓ 按规则一致" : "✓ 完全一致"}</span>
           ) : (
             <span className="verdict-diff">✗ 不一致</span>
           )}

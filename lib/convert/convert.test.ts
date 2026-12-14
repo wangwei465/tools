@@ -37,6 +37,23 @@ describe("jsonYaml", () => {
   it("空输入报错", () => {
     expect(jsonToYaml("   ").ok).toBe(false);
   });
+  it("长整数与精确小数往返不舍入", () => {
+    const input = '{"id":9007199254740993,"amount":1.0000000000000001,"big":1e500}';
+    const encoded = jsonToYaml(input);
+    expect(encoded.ok).toBe(true);
+    const decoded = yamlToJson(encoded.value!);
+    expect(decoded.ok, decoded.error).toBe(true);
+    expect(decoded.value).toContain("9007199254740993");
+    expect(decoded.value).toContain("1.0000000000000001");
+    expect(decoded.value).toContain("1e500");
+    expect(formatJson(input).value).toContain("9007199254740993");
+    expect(minifyJson(input).value).toContain("1.0000000000000001");
+  });
+  it("YAML 科学计数、十六进制和非 JSON 数值", () => {
+    expect(yamlToJson("id: 0x20000000000001").value).toContain("9007199254740993");
+    expect(yamlToJson("a: .5").value).toContain("0.5");
+    expect(yamlToJson("a: .inf").ok).toBe(false);
+  });
 });
 
 describe("base64", () => {

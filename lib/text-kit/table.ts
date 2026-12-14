@@ -1,6 +1,7 @@
 import { TextResult, ok, err, errMessage } from "./result";
 import { parseCsvTable, CsvOptions } from "@/lib/shared/csv";
 import { checkDepth } from "./limits";
+import { parseJsonText, stringifyJson as serializeJson, isJsonNumber } from "@/lib/shared/json";
 
 /**
  * 表格格式互转：CSV/TSV ⇄ JSON 数组 ⇄ Markdown 表格。
@@ -35,7 +36,7 @@ export interface TableOptions {
 /** 把 JSON 值序列化为单元格文本：嵌套对象与数组走紧凑 JSON，不递归展开。 */
 function cellOf(value: unknown): string {
   if (value === null || value === undefined) return "";
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object" && !isJsonNumber(value)) return serializeJson(value);
   return String(value);
 }
 
@@ -50,7 +51,7 @@ function parseCsvSource(text: string, options: TableOptions): Table {
 function parseJsonSource(text: string): Table {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = parseJsonText(text);
   } catch (e) {
     throw new Error(`JSON 解析失败：${errMessage(e)}`);
   }
@@ -155,7 +156,7 @@ function stringifyCsv(table: Table, options: TableOptions): string {
 
 function stringifyJson(table: Table): string {
   const objects = table.rows.map((row) => {
-    const obj: Record<string, string> = {};
+    const obj: Record<string, string> = Object.create(null);
     table.header.forEach((h, i) => {
       obj[h] = row[i] ?? "";
     });

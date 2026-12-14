@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import { jsonToYaml, yamlToJson, formatJson, minifyJson } from "@/lib/convert/jsonYaml";
 import { CodeArea, CopyButton, ErrorBar, ConverterFrame } from "./shared";
 
@@ -8,8 +10,8 @@ type Direction = "j2y" | "y2j";
 
 /** JSON ⇔ YAML 互转 + JSON 美化/压缩。输出随输入与方向实时计算。 */
 export function JsonYamlConverter() {
-  const [direction, setDirection] = useState<Direction>("j2y");
-  const [input, setInput] = useState("");
+  const [direction, setDirection] = useSessionDraft<Direction>("convert.JsonYamlConverter.direction", "j2y");
+  const [input, setInput] = useSessionDraft("convert.JsonYamlConverter.input", "");
 
   const result = useMemo(() => {
     if (!input.trim()) return { ok: true, value: "" };

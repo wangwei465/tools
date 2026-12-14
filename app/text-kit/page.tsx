@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+import { SourceHint } from "@/components/shell/TransferMenu";
 import { LinesPanel, LinesState, LINES_INITIAL } from "@/components/text-kit/LinesPanel";
 import { NamingPanel, NamingState, NAMING_INITIAL } from "@/components/text-kit/NamingPanel";
 import { ReplacePanel, ReplaceState, REPLACE_INITIAL } from "@/components/text-kit/ReplacePanel";
@@ -27,14 +29,15 @@ const TABS: readonly { key: TabKey; label: string }[] = [
  * 切一次标签就清空会让这个动作没法完成。
  */
 export default function TextKitPage() {
-  const [active, setActive] = useState<TabKey>("lines");
+  const [active, setActive] = useSessionDraft<TabKey>("text.active", "lines");
+  const [source] = useSessionDraft("text.source", "");
 
   const [lines, setLines] = useState<LinesState>(LINES_INITIAL);
   const [naming, setNaming] = useState<NamingState>(NAMING_INITIAL);
   const [replace, setReplace] = useState<ReplaceState>(REPLACE_INITIAL);
-  const [table, setTable] = useState<TableState>(TABLE_INITIAL);
+  const [table, setTable] = useSessionDraft<TableState>("text.table", TABLE_INITIAL);
   const [stats, setStats] = useState<StatsState>(STATS_INITIAL);
-  const [codegen, setCodegen] = useState<CodegenState>(CODEGEN_INITIAL);
+  const [codegen, setCodegen] = useSessionDraft<CodegenState>("text.codegen", CODEGEN_INITIAL);
 
   return (
     <div className="tk-page">
@@ -47,6 +50,7 @@ export default function TextKitPage() {
       </div>
 
       <div className="tk-tabs">
+        <SourceHint source={source} />
         {TABS.map((t) => (
           <button
             key={t.key}

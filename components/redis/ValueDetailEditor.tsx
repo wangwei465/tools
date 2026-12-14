@@ -5,32 +5,33 @@ import CodeMirror from "@uiw/react-codemirror";
 import { json, jsonParseLinter } from "@codemirror/lang-json";
 import { linter } from "@codemirror/lint";
 import { cmTheme } from "@/components/api-client/cmTheme";
+import { formatJsonText, parseJsonText } from "@/lib/shared/json";
 
 /** 是否合法 JSON（先按首字符快速排除，避免每个值都 parse）。 */
 export function isJsonText(text: string): boolean {
   const t = text.trim();
   if (!t || (t[0] !== "{" && t[0] !== "[")) return false;
   try {
-    JSON.parse(t);
+    parseJsonText(t);
     return true;
   } catch {
     return false;
   }
 }
 
-/** JSON 美化（非 JSON 原样返回）。 */
+/** JSON 美化（非 JSON 原样返回，保留大整数精度）。 */
 function pretty(text: string): string {
   try {
-    return JSON.stringify(JSON.parse(text), null, 2);
+    return formatJsonText(text, 2);
   } catch {
     return text;
   }
 }
 
-/** JSON 压缩为单行（非 JSON 原样返回）。 */
+/** JSON 压缩为单行（非 JSON 原样返回，保留大整数精度）。 */
 function minify(text: string): string {
   try {
-    return JSON.stringify(JSON.parse(text));
+    return formatJsonText(text, 0);
   } catch {
     return text;
   }

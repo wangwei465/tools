@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import { encodeUrl, decodeUrl, UrlScope } from "@/lib/convert/url";
 import { CodeArea, CopyButton, ErrorBar, ConverterFrame } from "./shared";
 
@@ -8,9 +10,9 @@ type Mode = "encode" | "decode";
 
 /** URL 编解码，区分 component（编码单个参数）与整串（编码整条 URL）。 */
 export function UrlConverter() {
-  const [mode, setMode] = useState<Mode>("encode");
-  const [scope, setScope] = useState<UrlScope>("component");
-  const [input, setInput] = useState("");
+  const [mode, setMode] = useSessionDraft<Mode>("convert.UrlConverter.mode", "encode");
+  const [scope, setScope] = useSessionDraft<UrlScope>("convert.UrlConverter.scope", "component");
+  const [input, setInput] = useSessionDraft("convert.UrlConverter.input", "");
 
   const result = useMemo(() => {
     if (!input) return { ok: true, value: "" };

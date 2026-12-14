@@ -119,6 +119,7 @@ export interface ResponseState {
   headers: Record<string, string>;
   body: string; // 原样文本
   timeMs: number;
+  ttfbMs?: number;
   size: number; // 字节
   contentType: string;
   error?: string; // 网络错误 / 超时 / 超限时填充（此时其余字段无意义）

@@ -1,14 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+
 import { generateUuids } from "@/lib/convert/uuid";
 import { CopyButton, ErrorBar, ConverterFrame } from "./shared";
 
 /** UUID v4 批量生成。点击生成，逐行展示，可整体复制。 */
 export function UuidConverter() {
-  const [count, setCount] = useState(1);
-  const [uuids, setUuids] = useState<string[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [count, setCount] = useSessionDraft("convert.UuidConverter.count", 1);
+  const [uuids, setUuids] = useSessionDraft<string[]>("convert.UuidConverter.uuids", []);
+  const [error, setError] = useSessionDraft<string | null>("convert.UuidConverter.error", null);
 
   const handleGenerate = () => {
     const r = generateUuids(count);

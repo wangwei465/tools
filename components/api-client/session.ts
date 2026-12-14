@@ -42,7 +42,7 @@ export function saveSession(state: AppState): void {
         id: t.id,
         nodeId: t.nodeId,
         request: stripFiles(t.request),
-        baseline: t.baseline,
+        baseline: stripFiles(t.baseline),
         dirty: t.dirty,
       })),
       activeTabId: state.activeTabId,

@@ -9,6 +9,7 @@ import { emptyFormField } from "./types";
 import { KVTable } from "./KVTable";
 import { cmTheme } from "./cmTheme";
 import { useFlash } from "./useFlash";
+import { formatJsonText } from "@/lib/shared/json";
 
 const BODY_TYPES: { key: BodyType; label: string }[] = [
   { key: "none", label: "none" },
@@ -31,7 +32,7 @@ export function BodyEditor({ body, onChange }: Props) {
   const beautify = () => {
     if (!body.raw.trim()) return;
     try {
-      onChange({ raw: JSON.stringify(JSON.parse(body.raw), null, 2) });
+      onChange({ raw: formatJsonText(body.raw) });
       flash("已美化 ✓");
     } catch {
       flash("JSON 语法错误");

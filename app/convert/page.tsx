@@ -1,18 +1,43 @@
 "use client";
 
-import { useState } from "react";
+import dynamic from "next/dynamic";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+import { SourceHint } from "@/components/shell/TransferMenu";
 import { JsonYamlConverter } from "@/components/convert/JsonYamlConverter";
-import { Base64Converter } from "@/components/convert/Base64Converter";
-import { UrlConverter } from "@/components/convert/UrlConverter";
-import { DateTimeConverter } from "@/components/convert/DateTimeConverter";
-import { UuidConverter } from "@/components/convert/UuidConverter";
-import { JwtConverter } from "@/components/convert/JwtConverter";
-import { RegexConverter } from "@/components/convert/RegexConverter";
-import { JsonPathConverter } from "@/components/convert/JsonPathConverter";
-import { IdConverter } from "@/components/convert/IdConverter";
-import { RadixConverter } from "@/components/convert/RadixConverter";
-import { CronConverter } from "@/components/convert/CronConverter";
-import { CharsetConverter } from "@/components/convert/CharsetConverter";
+
+const Base64Converter = dynamic(() =>
+  import("@/components/convert/Base64Converter").then((m) => m.Base64Converter)
+);
+const UrlConverter = dynamic(() =>
+  import("@/components/convert/UrlConverter").then((m) => m.UrlConverter)
+);
+const DateTimeConverter = dynamic(() =>
+  import("@/components/convert/DateTimeConverter").then((m) => m.DateTimeConverter)
+);
+const UuidConverter = dynamic(() =>
+  import("@/components/convert/UuidConverter").then((m) => m.UuidConverter)
+);
+const JwtConverter = dynamic(() =>
+  import("@/components/convert/JwtConverter").then((m) => m.JwtConverter)
+);
+const RegexConverter = dynamic(() =>
+  import("@/components/convert/RegexConverter").then((m) => m.RegexConverter)
+);
+const JsonPathConverter = dynamic(() =>
+  import("@/components/convert/JsonPathConverter").then((m) => m.JsonPathConverter)
+);
+const IdConverter = dynamic(() =>
+  import("@/components/convert/IdConverter").then((m) => m.IdConverter)
+);
+const RadixConverter = dynamic(() =>
+  import("@/components/convert/RadixConverter").then((m) => m.RadixConverter)
+);
+const CronConverter = dynamic(() =>
+  import("@/components/convert/CronConverter").then((m) => m.CronConverter)
+);
+const CharsetConverter = dynamic(() =>
+  import("@/components/convert/CharsetConverter").then((m) => m.CharsetConverter)
+);
 
 /** 转换器注册表：新增转换器只需在此追加一条并提供组件。 */
 const TABS = [
@@ -33,18 +58,20 @@ const TABS = [
 /**
  * 编码转换工具。
  *
- * 单页多标签容器：八个纯前端转换器，全部客户端计算、不落库、不发网络请求。
- * 切换标签仅换渲染的转换器，各转换器状态互不干扰。
+ * 单页多标签容器：全部客户端计算、不落库、不发网络请求。
+ * 非首屏标签按首次切入动态加载，已访问过的标签保持挂载以保留用户输入状态。
  */
 export default function ConvertPage() {
-  const [active, setActive] = useState<(typeof TABS)[number]["key"]>("json-yaml");
-  const ActiveComp = TABS.find((t) => t.key === active)!.Comp;
+  const [active, setActive] = useSessionDraft<(typeof TABS)[number]["key"]>("convert.active", "json-yaml");
+  const [visited, setVisited] = useSessionDraft<string[]>("convert.visited", ["json-yaml"]);
+  const [source] = useSessionDraft("convert.source", "");
 
   return (
     <div className="conv-page">
       <div className="conv-header">
         <h1 className="conv-title">编码转换</h1>
         <p className="conv-desc">多合一开发者转换面板 · 纯本地计算，不上传任何数据。</p>
+        <SourceHint source={source} />
       </div>
 
       <div className="conv-tabs">
@@ -52,7 +79,10 @@ export default function ConvertPage() {
           <button
             key={t.key}
             className={`conv-tab${active === t.key ? " active" : ""}`}
-            onClick={() => setActive(t.key)}
+            onClick={() => {
+              setActive(t.key);
+              setVisited((v) => (v.includes(t.key) ? v : [...v, t.key]));
+            }}
           >
             {t.label}
           </button>
@@ -60,7 +90,11 @@ export default function ConvertPage() {
       </div>
 
       <div className="conv-body">
-        <ActiveComp />
+        {TABS.filter((t) => visited.includes(t.key) || t.key === active).map((t) => (
+          <div key={t.key} hidden={active !== t.key}>
+            <t.Comp />
+          </div>
+        ))}
       </div>
     </div>
   );

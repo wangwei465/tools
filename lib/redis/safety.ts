@@ -17,8 +17,8 @@
 /** 会修改数据 / 状态的命令：只读模式拦截。 */
 const WRITE_COMMANDS = new Set([
   // string
-  "set", "setex", "psetex", "setnx", "setrange", "append", "getset", "getdel",
-  "incr", "incrby", "incrbyfloat", "decr", "decrby", "mset", "msetnx", "setbit",
+  "set", "setex", "psetex", "setnx", "setrange", "append", "getset", "getdel", "getex",
+  "incr", "incrby", "incrbyfloat", "decr", "decrby", "mset", "msetnx", "setbit", "bitfield",
   // 通用键
   "del", "unlink", "expire", "pexpire", "expireat", "pexpireat", "persist",
   "rename", "renamenx", "move", "copy", "restore", "sort",
@@ -26,22 +26,25 @@ const WRITE_COMMANDS = new Set([
   "hset", "hmset", "hsetnx", "hdel", "hincrby", "hincrbyfloat",
   // list
   "lpush", "lpushx", "rpush", "rpushx", "lpop", "rpop", "lset", "lrem",
-  "linsert", "ltrim", "rpoplpush", "lmove", "blpop", "brpop",
+  "linsert", "ltrim", "rpoplpush", "lmove", "blmove", "blpop", "brpop", "lmpop", "blmpop",
   // set
   "sadd", "srem", "spop", "smove", "sdiffstore", "sinterstore", "sunionstore",
   // zset
-  "zadd", "zrem", "zincrby", "zpopmin", "zpopmax", "zremrangebyrank",
-  "zremrangebyscore", "zremrangebylex", "zdiffstore", "zinterstore", "zunionstore",
+  "zadd", "zrem", "zincrby", "zpopmin", "zpopmax", "zmpop", "bzmpop",
+  "zremrangebyrank", "zremrangebyscore", "zremrangebylex",
+  "zdiffstore", "zinterstore", "zunionstore",
   // stream
-  "xadd", "xdel", "xtrim", "xsetid",
-  // 位图 / HLL / geo
-  "bitop", "pfadd", "pfmerge", "geoadd", "setex",
+  "xadd", "xdel", "xtrim", "xsetid", "xgroup", "xack", "xclaim", "xautoclaim",
+  // pubsub / 位图 / HLL / geo
+  "publish", "spublish", "bitop", "pfadd", "pfmerge", "geoadd",
 ]);
 
-/** 高危命令：清库 / 改配置 / 停机 / 迁移等，需二次确认。 */
+/** 高危命令：清库 / 改配置 / 停机 / 脚本 / 权限 / 迁移等，需二次确认。 */
 const DANGEROUS_COMMANDS = new Set([
   "flushall", "flushdb", "swapdb",
   "config", "shutdown", "debug", "reset",
+  "eval", "evalsha", "fcall", "script", "function",
+  "acl", "client", "module",
   "migrate", "restore",
   "replicaof", "slaveof", "failover",
   "save", "bgsave", "bgrewriteaof",
@@ -49,9 +52,57 @@ const DANGEROUS_COMMANDS = new Set([
   "keys", // 生产阻塞主线程，视为危险
 ]);
 
-/** 提取命令首 token（小写）。 */
+/**
+ * Redis 命令分词（兼容 redis-cli 风格单/双引号与反斜杠转义）。
+ * 未闭合引号优雅收集剩余字符，不抛异常。
+ */
+export function tokenizeRedisCommand(input: string): string[] {
+  const tokens: string[] = [];
+  let i = 0;
+  const len = input.length;
+
+  while (i < len) {
+    while (i < len && /\s/.test(input[i])) i++;
+    if (i >= len) break;
+
+    const ch = input[i];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i++;
+      let buf = "";
+      while (i < len && input[i] !== quote) {
+        if (input[i] === "\\" && i + 1 < len) {
+          const next = input[i + 1];
+          if (quote === '"') {
+            if (next === "n") buf += "\n";
+            else if (next === "r") buf += "\r";
+            else if (next === "t") buf += "\t";
+            else if (next === '"' || next === "\\") buf += next;
+            else buf += "\\" + next;
+          } else {
+            buf += next === "'" || next === "\\" ? next : "\\" + next;
+          }
+          i += 2;
+        } else {
+          buf += input[i++];
+        }
+      }
+      if (i < len && input[i] === quote) i++;
+      tokens.push(buf);
+    } else {
+      let buf = "";
+      while (i < len && !/\s/.test(input[i])) {
+        buf += input[i++];
+      }
+      tokens.push(buf);
+    }
+  }
+  return tokens;
+}
+
+/** 提取命令首 token（小写，先经引号分词以防 `"FLUSHALL"` 绕过）。 */
 export function commandName(command: string): string {
-  return command.trim().split(/\s+/, 1)[0]?.toLowerCase() ?? "";
+  return (tokenizeRedisCommand(command)[0] ?? "").toLowerCase();
 }
 
 /**
@@ -59,7 +110,7 @@ export function commandName(command: string): string {
  * `GET`/`LEN` 只读放行。复合命令需读第二个 token。
  */
 function isSlowlogReset(command: string): boolean {
-  return (command.trim().split(/\s+/)[1] ?? "").toLowerCase() === "reset";
+  return (tokenizeRedisCommand(command)[1] ?? "").toLowerCase() === "reset";
 }
 
 /** 是否写命令（危险命令同属写命令，均改状态）。入参为完整命令串。 */

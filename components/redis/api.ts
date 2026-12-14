@@ -70,14 +70,21 @@ export const redisApi = {
     return req<{ ok: boolean; error?: string }>("/api/redis/connections", "DELETE", { id });
   },
 
-  testConnection(input: RedisConnectionInput) {
+  testConnection(input: RedisConnectionInput & { id?: number }) {
     return post<{ ok: boolean; latencyMs?: number; error?: string }>("/api/redis/test", input);
   },
 
-  scanKeys(connId: number, db: number, match: string, cursor: string, count?: number) {
+  scanKeys(
+    connId: number,
+    db: number,
+    match: string,
+    cursor: string,
+    count = 1000,
+    exact = false
+  ) {
     return post<{ ok: boolean; keys?: KeyInfo[]; nextCursor?: string; error?: string }>(
       "/api/redis/keys",
-      { connId, db, match, cursor, count }
+      { connId, db, match, cursor, count, exact }
     );
   },
 

@@ -4,6 +4,8 @@ import { useCallback, useMemo, useState } from "react";
 import CodeMirror, { EditorView } from "@uiw/react-codemirror";
 import { json, jsonParseLinter } from "@codemirror/lang-json";
 import { linter } from "@codemirror/lint";
+import { cmTheme } from "@/components/shell/cmTheme";
+import { formatJsonText } from "@/lib/shared/json";
 
 interface Props {
   /** 当前文本内容 */
@@ -32,8 +34,7 @@ export function CompareEditor({ value, onChange, side, jsonMode }: Props) {
   const handleFormat = useCallback(() => {
     if (!jsonMode) return;
     try {
-      const parsed = JSON.parse(value);
-      onChange(JSON.stringify(parsed, null, 2));
+      onChange(formatJsonText(value));
       setIsCompressed(false);
     } catch {
       // 非法 JSON：不操作，让 linter 标注错误
@@ -44,12 +45,11 @@ export function CompareEditor({ value, onChange, side, jsonMode }: Props) {
   const handleToggleCompress = useCallback(() => {
     if (!jsonMode) return;
     try {
-      const parsed = JSON.parse(value);
       if (isCompressed) {
-        onChange(JSON.stringify(parsed, null, 2));
+        onChange(formatJsonText(value));
         setIsCompressed(false);
       } else {
-        onChange(JSON.stringify(parsed));
+        onChange(formatJsonText(value, 0));
         setIsCompressed(true);
       }
     } catch {
@@ -59,29 +59,17 @@ export function CompareEditor({ value, onChange, side, jsonMode }: Props) {
 
   // CodeMirror 扩展：JSON 高亮 + linter（仅 JSON 模式）
   const extensions = useMemo(() => {
-    const base = [
-      EditorView.theme({
-        "&": { background: "var(--bg-input) !important" },
-        ".cm-content": { padding: "12px 0" },
-        ".cm-line": { padding: "0 12px" },
-        ".cm-gutters": {
-          background: "var(--bg-input)",
-          borderRight: "1px solid var(--border)",
-          color: "var(--text-muted)",
-        },
-        ".cm-activeLineGutter": { background: "rgba(255,255,255,0.04)" },
-        ".cm-activeLine": { background: "rgba(255,255,255,0.03)" },
-        ".cm-selectionBackground": {
-          background: "rgba(91,124,250,0.25) !important",
-        },
-        ".cm-cursor": { borderLeftColor: "var(--accent) !important" },
-      }),
-    ];
+    const base = [cmTheme];
     if (jsonMode) {
-      return [...base, json(), linter(jsonParseLinter())];
+      return [...base, json(), linter(jsonParseLinter()), EditorView.domEventHandlers({ paste: (_event, view) => {
+        setTimeout(() => {
+          try { onChange(formatJsonText(view.state.doc.toString())); } catch { /* Preserve invalid input. */ }
+        }, 0);
+        return false;
+      } })];
     }
     return base;
-  }, [jsonMode]);
+  }, [jsonMode, onChange]);
 
   return (
     <div className="editor-wrapper">

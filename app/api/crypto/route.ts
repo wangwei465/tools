@@ -3,7 +3,7 @@ import { hash } from "@/lib/crypto/hash";
 import { hmac } from "@/lib/crypto/hmac";
 import { encrypt, decrypt } from "@/lib/crypto/symmetric";
 import { rsaEncrypt, rsaDecrypt, rsaSign, rsaVerify } from "@/lib/crypto/asymmetric";
-import { derive } from "@/lib/crypto/kdf";
+import { deriveAsync } from "@/lib/crypto/kdf";
 import { CryptoResult } from "@/lib/crypto/types";
 
 /**
@@ -24,43 +24,56 @@ import { CryptoResult } from "@/lib/crypto/types";
 const OPS = ["hash", "hmac", "encrypt", "decrypt", "sign", "verify", "kdf"] as const;
 type Op = (typeof OPS)[number];
 
+function isOp(value: unknown): value is Op {
+  return typeof value === "string" && (OPS as readonly string[]).includes(value);
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** 按 op 分发到对应纯函数。参数校验由各纯函数自行完成。 */
-function dispatch(op: Op, body: any): CryptoResult<unknown> {
+async function dispatch(op: Op, body: Record<string, unknown>): Promise<CryptoResult<unknown>> {
   switch (op) {
     case "hash":
-      return hash(body);
+      return hash(body as unknown as Parameters<typeof hash>[0]);
     case "hmac":
-      return hmac(body);
+      return hmac(body as unknown as Parameters<typeof hmac>[0]);
     case "encrypt":
-      return body.scheme === "rsa" ? rsaEncrypt(body) : encrypt(body);
+      return body.scheme === "rsa"
+        ? rsaEncrypt(body as unknown as Parameters<typeof rsaEncrypt>[0])
+        : encrypt(body as unknown as Parameters<typeof encrypt>[0]);
     case "decrypt":
-      return body.scheme === "rsa" ? rsaDecrypt(body) : decrypt(body);
+      return body.scheme === "rsa"
+        ? rsaDecrypt(body as unknown as Parameters<typeof rsaDecrypt>[0])
+        : decrypt(body as unknown as Parameters<typeof decrypt>[0]);
     case "sign":
-      return rsaSign(body);
+      return rsaSign(body as unknown as Parameters<typeof rsaSign>[0]);
     case "verify":
-      return rsaVerify(body);
+      return rsaVerify(body as unknown as Parameters<typeof rsaVerify>[0]);
     case "kdf":
-      return derive(body);
+      return deriveAsync(body as unknown as Parameters<typeof deriveAsync>[0]);
   }
 }
 
 export async function POST(request: Request) {
-  let body: any;
+  let raw: unknown;
   try {
-    body = await request.json();
+    raw = await request.json();
   } catch {
     return NextResponse.json({ ok: false, error: "请求体不是合法 JSON" }, { status: 400 });
   }
 
-  const op = body?.op;
-  if (!op || !OPS.includes(op)) {
+  const body = isPlainRecord(raw) ? raw : {};
+  const op = body.op;
+  if (!isOp(op)) {
     return NextResponse.json(
       { ok: false, error: `不受支持的操作类型：${op ?? "(未提供)"}` },
       { status: 400 }
     );
   }
 
-  const result = dispatch(op, body);
+  const result = await dispatch(op, body);
   if (!result.ok) {
     // 参数与算法层面的失败均为 400：调用方改参数即可重试
     return NextResponse.json({ ok: false, error: result.error }, { status: 400 });

@@ -1,6 +1,7 @@
 import { TextResult, ok, err, errMessage } from "../result";
 import { checkDepth } from "../limits";
 import { splitWords } from "../naming";
+import { parseJsonText, isJsonObject, isJsonNumber, isLosslessNumber, decimalParts } from "@/lib/shared/json";
 
 /**
  * JSON 样本 → 中间结构模型。
@@ -56,7 +57,7 @@ interface Ctx {
 }
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
-  v !== null && typeof v === "object" && !Array.isArray(v);
+  isJsonObject(v);
 
 function addNote(ctx: Ctx, path: string, reason: string) {
   if (ctx.notes.some((n) => n.path === path && n.reason === reason)) return;
@@ -100,10 +101,22 @@ function uniqueName(ctx: Ctx, base: string): string {
 }
 
 /** 数值形态判定：小数走浮点，超出安全整数范围走 64 位整数并需人工确认。 */
-function numberNode(values: number[], path: string, ctx: Ctx): TypeNode {
+function numberNode(values: unknown[], path: string, ctx: Ctx): TypeNode {
   let hasDouble = false;
   let hasLong = false;
   for (const n of values) {
+    if (isLosslessNumber(n)) {
+      const parts = decimalParts(n);
+      if (parts.exponent < 0n) {
+        hasDouble = true;
+        addNote(ctx, path, "小数无法由 JavaScript number 无损表示，请确认目标语言的精确小数类型");
+      } else {
+        hasLong = true;
+        addNote(ctx, path, "整数超出 JavaScript 安全整数范围，原值已保留，请确认 64 位整数是否足够");
+      }
+      continue;
+    }
+    if (typeof n !== "number") continue;
     if (!Number.isInteger(n)) {
       hasDouble = true;
     } else if (!Number.isSafeInteger(n)) {
@@ -117,6 +130,7 @@ function numberNode(values: number[], path: string, ctx: Ctx): TypeNode {
 }
 
 const categoryOf = (v: unknown): string => {
+  if (isJsonNumber(v)) return "number";
   if (Array.isArray(v)) return "array";
   if (isPlainObject(v)) return "object";
   return typeof v;
@@ -208,7 +222,7 @@ export function inferFromJson(text: string, rootHint = "Root"): TextResult<Infer
 
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text);
+    parsed = parseJsonText(text);
   } catch (e) {
     return err<InferResult>(`JSON 解析失败：${errMessage(e)}`);
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { reducer, initState } from "@/components/api-client/state";
 import { assembleRequest } from "@/components/api-client/assemble";
 import { emptyRequest } from "@/components/api-client/types";
@@ -15,18 +16,31 @@ import { TabBar } from "@/components/api-client/TabBar";
 import { RequestPane } from "@/components/api-client/RequestPane";
 import { ResponsePane } from "@/components/api-client/ResponsePane";
 import { Sidebar } from "@/components/api-client/Sidebar";
-import { SaveDialog } from "@/components/api-client/SaveDialog";
 import { EnvBar } from "@/components/api-client/EnvBar";
-import { EnvManager } from "@/components/api-client/EnvManager";
-import { PreviewDialog } from "@/components/api-client/PreviewDialog";
-import { ImportDialog } from "@/components/api-client/ImportDialog";
-import { OpenApiImportDialog } from "@/components/api-client/OpenApiImportDialog";
-import { CodegenDialog } from "@/components/api-client/CodegenDialog";
 import { buildTree, collectSubtreeIds } from "@/components/api-client/tree";
 import { resolveVars, substituteDraft } from "@/components/api-client/vars";
 import { saveSession, loadSession } from "@/components/api-client/session";
 import { useSplitHeight } from "@/components/api-client/useSplitHeight";
 import * as api from "@/components/api-client/api";
+
+const SaveDialog = dynamic(() =>
+  import("@/components/api-client/SaveDialog").then((m) => m.SaveDialog)
+);
+const EnvManager = dynamic(() =>
+  import("@/components/api-client/EnvManager").then((m) => m.EnvManager)
+);
+const PreviewDialog = dynamic(() =>
+  import("@/components/api-client/PreviewDialog").then((m) => m.PreviewDialog)
+);
+const ImportDialog = dynamic(() =>
+  import("@/components/api-client/ImportDialog").then((m) => m.ImportDialog)
+);
+const OpenApiImportDialog = dynamic(() =>
+  import("@/components/api-client/OpenApiImportDialog").then((m) => m.OpenApiImportDialog)
+);
+const CodegenDialog = dynamic(() =>
+  import("@/components/api-client/CodegenDialog").then((m) => m.CodegenDialog)
+);
 
 /**
  * 接口调试工具主页面（api-environments ③）。
@@ -138,6 +152,7 @@ export default function ApiClientPage() {
             headers: data.headers ?? {},
             body: data.body ?? "",
             timeMs: data.timeMs ?? 0,
+            ttfbMs: data.ttfbMs,
             size: data.size ?? 0,
             contentType: data.contentType ?? "",
           }

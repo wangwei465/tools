@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { RedisConnection, ValueResult } from "@/lib/redis/types";
 import { redisApi } from "@/components/redis/api";
 import {
@@ -38,17 +38,23 @@ export function ValuePanel({ conn, db, keyName, onDeleted, onChanged }: Props) {
   const [error, setError] = useState("");
   const [ttlInput, setTtlInput] = useState("");
   const [delConfirm, setDelConfirm] = useState(false);
+  const reqSeqRef = useRef(0);
 
   const readonly = conn.mode === "readonly";
 
   const load = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     if (!keyName) {
       setData(null);
+      setLoading(false);
       return;
     }
     setLoading(true);
     setError("");
+    setData(null);
     const r = await redisApi.getValue(conn.id, db, keyName);
+    // 竞态防护：切走键后旧请求才返回时直接丢弃，避免把旧键内容渲染到新键并误覆盖写回
+    if (seq !== reqSeqRef.current) return;
     if (!r.ok) {
       setError(r.error ?? "读取失败");
       setData(null);
@@ -174,7 +180,9 @@ export function ValuePanel({ conn, db, keyName, onDeleted, onChanged }: Props) {
       {error && <div className="redis-vp-error">{error}</div>}
       {data?.truncated && (
         <div className="redis-vp-trunc">
-          元素过多，仅展示前 {Array.isArray(data.value) ? data.value.length : 0} / {data.total} 项
+          {data.type === "string"
+            ? `值过大（约 ${(data.total / 1024).toFixed(1)} KB），已截断预览前 512 KB，为防数据丢失已禁用直接覆盖保存`
+            : `元素过多，仅展示前 ${Array.isArray(data.value) ? data.value.length : 0} / ${data.total} 项`}
         </div>
       )}
 
@@ -185,7 +193,9 @@ export function ValuePanel({ conn, db, keyName, onDeleted, onChanged }: Props) {
         )}
         {!loading && editorProps && data && (
           <>
-            {data.type === "string" && <StringEditor {...editorProps} />}
+            {data.type === "string" && (
+              <StringEditor {...editorProps} readonly={readonly || data.truncated} />
+            )}
             {data.type === "hash" && <HashEditor {...editorProps} />}
             {data.type === "list" && <ListEditor {...editorProps} />}
             {data.type === "set" && <SetEditor {...editorProps} />}

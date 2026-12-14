@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import {
   parseId,
   detectKind,
@@ -20,10 +22,10 @@ import { CopyButton, ErrorBar, ConverterFrame } from "./shared";
  * 故一律显式可配并给出预设，不做自动嗅探。
  */
 export function IdConverter() {
-  const [kind, setKind] = useState<IdKind>("auto");
-  const [input, setInput] = useState("");
-  const [epoch, setEpoch] = useState(String(EPOCH_PRESETS[0].value));
-  const [layout, setLayout] = useState<SnowflakeLayout>(DEFAULT_LAYOUT);
+  const [kind, setKind] = useSessionDraft<IdKind>("convert.IdConverter.kind", "auto");
+  const [input, setInput] = useSessionDraft("convert.IdConverter.input", "");
+  const [epoch, setEpoch] = useSessionDraft("convert.IdConverter.epoch", String(EPOCH_PRESETS[0].value));
+  const [layout, setLayout] = useSessionDraft<SnowflakeLayout>("convert.IdConverter.layout", DEFAULT_LAYOUT);
 
   const result = useMemo(() => {
     if (!input.trim()) return null;

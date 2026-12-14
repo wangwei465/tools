@@ -1,12 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import { decodeJwt } from "@/lib/convert/jwt";
 import { CodeArea, CopyButton, ErrorBar, ConverterFrame } from "./shared";
 
 /** JWT 解析——解码 header / payload 展示，不校验签名。 */
 export function JwtConverter() {
-  const [input, setInput] = useState("");
+  const [input, setInput] = useSessionDraft("convert.JwtConverter.input", "");
 
   const result = useMemo(() => (input.trim() ? decodeJwt(input) : null), [input]);
 

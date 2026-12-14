@@ -13,6 +13,9 @@ import type { FieldEntry, RedisKeyType, ValueResult, ZMember } from "./types";
 /** 集合类元素读取上限：超出仅取前 N 并标记截断。 */
 export const MAX_ELEMENTS = 500;
 
+/** String 类型读取上限（字节）：超出按 GETRANGE 截断预览，避免大缓存拖垮内存与浏览器。 */
+export const MAX_STRING_BYTES = 512 * 1024;
+
 /** call 的薄封装：参数收敛为命令可接受的标量。 */
 function call(client: RedisClient, cmd: string, ...args: (string | number)[]): Promise<unknown> {
   return client.call(cmd, ...args) as Promise<unknown>;
@@ -28,8 +31,15 @@ export async function readValue(client: RedisClient, key: string): Promise<Value
   }
 
   if (type === "string") {
+    const total = Number(await call(client, "STRLEN", key));
+    if (total > MAX_STRING_BYTES) {
+      const partial = (await call(client, "GETRANGE", key, 0, MAX_STRING_BYTES - 1)) as
+        | string
+        | null;
+      return { type, value: partial ?? "", ttl, total, truncated: true };
+    }
     const value = (await call(client, "GET", key)) as string | null;
-    return { type, value: value ?? "", ttl, total: 0, truncated: false };
+    return { type, value: value ?? "", ttl, total, truncated: false };
   }
 
   if (type === "list") {

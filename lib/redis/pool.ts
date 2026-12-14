@@ -136,16 +136,18 @@ export async function testConnection(
   });
 
   const start = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const timeout = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error(`连接超时（>${timeoutMs / 1000}s）`)), timeoutMs)
-    );
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`连接超时（>${timeoutMs / 1000}s）`)), timeoutMs);
+    });
     await Promise.race([client.connect(), timeout]);
     await Promise.race([client.ping(), timeout]);
     return { ok: true, latencyMs: Date.now() - start };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : "连接失败" };
   } finally {
+    if (timer) clearTimeout(timer);
     try {
       client.disconnect();
     } catch {

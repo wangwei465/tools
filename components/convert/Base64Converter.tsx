@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import { encodeBase64, decodeBase64 } from "@/lib/convert/base64";
 import { CodeArea, CopyButton, ErrorBar, ConverterFrame } from "./shared";
 
@@ -8,9 +10,9 @@ type Mode = "encode" | "decode";
 
 /** Base64 编解码，支持标准 / URL-safe 变体。 */
 export function Base64Converter() {
-  const [mode, setMode] = useState<Mode>("encode");
-  const [urlSafe, setUrlSafe] = useState(false);
-  const [input, setInput] = useState("");
+  const [mode, setMode] = useSessionDraft<Mode>("convert.Base64Converter.mode", "encode");
+  const [urlSafe, setUrlSafe] = useSessionDraft("convert.Base64Converter.urlSafe", false);
+  const [input, setInput] = useSessionDraft("convert.Base64Converter.input", "");
 
   const result = useMemo(() => {
     if (!input) return { ok: true, value: "" };

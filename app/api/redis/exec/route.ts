@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { resolveClient } from "@/lib/redis/resolve";
-import { commandName, isDangerousCommand, isWriteCommand } from "@/lib/redis/safety";
+import {
+  commandName,
+  isDangerousCommand,
+  isWriteCommand,
+  tokenizeRedisCommand,
+} from "@/lib/redis/safety";
 
 /**
  * POST /api/redis/exec → redis-cli 式原始命令执行
@@ -34,8 +39,11 @@ export async function POST(request: Request) {
     );
   }
 
-  const tokens = tokenize(raw);
-  const name = commandName(tokens[0] ?? "");
+  const tokens = tokenizeRedisCommand(raw);
+  if (tokens.length === 0) {
+    return NextResponse.json({ ok: false, error: "命令不能为空" }, { status: 400 });
+  }
+  const name = commandName(raw);
 
   // 闸门 1：只读模式拦截写命令（传完整命令串，令 SLOWLOG 等复合命令按子命令判定）
   if (conn.mode === "readonly" && isWriteCommand(raw)) {
@@ -73,20 +81,6 @@ export async function POST(request: Request) {
       { status: 200 }
     );
   }
-}
-
-/**
- * 简易命令分词：支持双引号 / 单引号包裹含空格的参数。
- * 未闭合引号按普通空白切分处理。
- */
-function tokenize(input: string): string[] {
-  const tokens: string[] = [];
-  const re = /"([^"]*)"|'([^']*)'|(\S+)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(input)) !== null) {
-    tokens.push(m[1] ?? m[2] ?? m[3] ?? "");
-  }
-  return tokens;
 }
 
 /**

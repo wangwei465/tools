@@ -8,6 +8,7 @@
  * 纯函数（serializeBson / inferFields / formatIndexKeys）与网络访问分离，可直接单测。
  */
 import { withMongo } from "./pool";
+import { isLosslessNumber } from "@/lib/shared/json";
 import type {
   DatastoreConnection,
   MongoCollectionInfo,
@@ -20,6 +21,12 @@ import type {
 
 /** 字段采样条数：够看清主要字段形态，又不至于拖慢大集合。 */
 export const SAMPLE_SIZE = 100;
+
+/** 查询硬上限：防止大集合无限制拉取拖垮 Node 内存。 */
+export const MONGO_HARD_LIMIT = 1000;
+
+/** 单次查询超时（毫秒）：与 ES 保持一致。 */
+export const MONGO_MAX_TIME_MS = 15000;
 
 /** 嵌套对象展开的最大层级：再深就该看 JSON 而非字段列表了。 */
 const MAX_FIELD_DEPTH = 3;
@@ -179,16 +186,21 @@ export async function listCollections(
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** 采样推断集合字段。 */
+/** 采样推断集合字段（必须基于原始 BSON 文档，否则 Date/ObjectId 等会被序列化成 string）。 */
 export async function sampleFields(
   conn: DatastoreConnection,
   dbName: string,
   collection: string
 ): Promise<MongoFieldSampleResult> {
   const docs = await withMongo(conn, (client) =>
-    client.db(dbName).collection(collection).find({}).limit(SAMPLE_SIZE).toArray()
+    client
+      .db(dbName)
+      .collection(collection)
+      .find({}, { maxTimeMS: MONGO_MAX_TIME_MS })
+      .limit(SAMPLE_SIZE)
+      .toArray()
   );
-  return inferFields(serializeDocs(docs));
+  return inferFields(docs as Array<Record<string, unknown>>);
 }
 
 /** 集合索引：索引名与索引字段。 */
@@ -216,14 +228,41 @@ export interface FindInput {
   limit?: number;
 }
 
+/**
+ * 将 `parseJsonText` 产出的 `LosslessNumber` 规整为 MongoDB 驱动可序列化的值：
+ * 整数转 BigInt（驱动编码为 BSON Int64），小数转 number。
+ */
+export function normalizeMongoValue(value: unknown): unknown {
+  if (isLosslessNumber(value)) {
+    const raw = value.value;
+    if (/^-?\d+$/.test(raw)) {
+      try {
+        return BigInt(raw);
+      } catch {
+        return Number(raw);
+      }
+    }
+    return Number(raw);
+  }
+  if (Array.isArray(value)) return value.map(normalizeMongoValue);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      out[k] = normalizeMongoValue(v);
+    }
+    return out;
+  }
+  return value;
+}
+
 /** 把可选的 JSON 入参收敛为驱动接受的 Document；非对象一律回落空对象。 */
 function asDocument(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+    ? (normalizeMongoValue(value) as Record<string, unknown>)
     : {};
 }
 
-/** find：过滤、投影、排序、skip / limit。 */
+/** find：过滤、投影、排序、skip / limit（受 MONGO_HARD_LIMIT 与 MONGO_MAX_TIME_MS 约束）。 */
 export async function mongoFind(
   conn: DatastoreConnection,
   dbName: string,
@@ -231,6 +270,7 @@ export async function mongoFind(
   input: FindInput
 ): Promise<MongoQueryResult> {
   const start = Date.now();
+  const safeLimit = Math.min(Math.max(1, Number(input.limit) || 20), MONGO_HARD_LIMIT);
   const docs = await withMongo(conn, (client) =>
     client
       .db(dbName)
@@ -238,15 +278,16 @@ export async function mongoFind(
       .find(asDocument(input.filter), {
         ...(input.projection ? { projection: asDocument(input.projection) } : {}),
         ...(input.sort ? { sort: asDocument(input.sort) as Record<string, 1 | -1> } : {}),
-        skip: Math.max(0, input.skip ?? 0),
-        limit: Math.max(1, input.limit ?? 20),
+        skip: Math.max(0, Number(input.skip) || 0),
+        limit: safeLimit,
+        maxTimeMS: MONGO_MAX_TIME_MS,
       })
       .toArray()
   );
   return { docs: serializeDocs(docs), tookMs: Date.now() - start };
 }
 
-/** aggregate：管道必须是数组，由调用方前置校验。 */
+/** aggregate：管道必须是数组，由调用方前置校验；按游标截断至 MONGO_HARD_LIMIT 防 OOM。 */
 export async function mongoAggregate(
   conn: DatastoreConnection,
   dbName: string,
@@ -254,9 +295,23 @@ export async function mongoAggregate(
   pipeline: Array<Record<string, unknown>>
 ): Promise<MongoQueryResult> {
   const start = Date.now();
-  const docs = await withMongo(conn, (client) =>
-    client.db(dbName).collection(collection).aggregate(pipeline).toArray()
-  );
+  const normalized = pipeline.map((stage) => asDocument(stage));
+  const docs = await withMongo(conn, async (client) => {
+    const cursor = client
+      .db(dbName)
+      .collection(collection)
+      .aggregate(normalized, { maxTimeMS: MONGO_MAX_TIME_MS });
+    const rows: unknown[] = [];
+    try {
+      for await (const doc of cursor) {
+        rows.push(doc);
+        if (rows.length >= MONGO_HARD_LIMIT) break;
+      }
+    } finally {
+      await cursor.close().catch(() => {});
+    }
+    return rows;
+  });
   return { docs: serializeDocs(docs), tookMs: Date.now() - start };
 }
 
@@ -275,7 +330,10 @@ export async function mongoUpdateMany(
 ): Promise<MongoQueryResult> {
   const start = Date.now();
   const r = await withMongo(conn, (client) =>
-    client.db(dbName).collection(collection).updateMany(asDocument(filter), asDocument(update))
+    client
+      .db(dbName)
+      .collection(collection)
+      .updateMany(asDocument(filter), asDocument(update), { maxTimeMS: MONGO_MAX_TIME_MS })
   );
   return {
     docs: [{ matchedCount: r.matchedCount, modifiedCount: r.modifiedCount }],
@@ -292,7 +350,10 @@ export async function mongoDeleteMany(
 ): Promise<MongoQueryResult> {
   const start = Date.now();
   const r = await withMongo(conn, (client) =>
-    client.db(dbName).collection(collection).deleteMany(asDocument(filter))
+    client
+      .db(dbName)
+      .collection(collection)
+      .deleteMany(asDocument(filter), { maxTimeMS: MONGO_MAX_TIME_MS })
   );
   return { docs: [{ deletedCount: r.deletedCount }], tookMs: Date.now() - start };
 }

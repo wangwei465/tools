@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
+
+import { useMemo } from "react";
 import {
   inspectChars,
   restoreMojibake,
@@ -19,10 +21,10 @@ import { CopyButton, ErrorBar, ConverterFrame } from "./shared";
  * 会让每次按键都重算，故由按钮显式触发。
  */
 export function CharsetConverter() {
-  const [text, setText] = useState("");
-  const [restore, setRestore] = useState<ConvertResult<RestoreResult> | null>(null);
-  const [hex, setHex] = useState("");
-  const [hexEncoding, setHexEncoding] = useState<string>("gbk");
+  const [text, setText] = useSessionDraft("convert.CharsetConverter.text", "");
+  const [restore, setRestore] = useSessionDraft<ConvertResult<RestoreResult> | null>("convert.CharsetConverter.restore", null);
+  const [hex, setHex] = useSessionDraft("convert.CharsetConverter.hex", "");
+  const [hexEncoding, setHexEncoding] = useSessionDraft<string>("convert.CharsetConverter.hexEncoding", "gbk");
 
   const view = useMemo(() => (text ? inspectChars(text) : null), [text]);
   const hexResult = useMemo(

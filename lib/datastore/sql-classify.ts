@@ -351,5 +351,12 @@ function classifyWith(tokens: SqlToken[]): OperationClass {
       reason: `WITH … ${locking} 会取行锁，带写意图，只读连接下不可用`,
     };
   }
+  if (hasTopWord(tokens, "INTO")) {
+    return {
+      write: true,
+      dangerous: false,
+      reason: "WITH … SELECT … INTO 会写出数据，按写操作处理",
+    };
+  }
   return READONLY;
 }

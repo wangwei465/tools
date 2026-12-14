@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { formatIndexKeys, inferFields, serializeBson, valueTypeName } from "./mongo";
+import {
+  formatIndexKeys,
+  inferFields,
+  normalizeMongoValue,
+  serializeBson,
+  valueTypeName,
+} from "./mongo";
+import { parseJsonText } from "@/lib/shared/json";
 
 /** 构造一个仿 BSON 值：驱动的 ObjectId / Long 等都以 _bsontype 打标。 */
 function fakeBson(type: string, text: string) {
@@ -121,5 +128,18 @@ describe("formatIndexKeys", () => {
   it("缺失键返回空串", () => {
     expect(formatIndexKeys(undefined)).toBe("");
     expect(formatIndexKeys(null)).toBe("");
+  });
+});
+
+describe("normalizeMongoValue", () => {
+  it("将大整数 LosslessNumber 转为 BigInt，普通数值与嵌套结构保持正确", () => {
+    const parsed = parseJsonText(
+      '{"id": 9007199254740993, "small": 42, "nested": [{"big": -9007199254740995}]}'
+    );
+    expect(normalizeMongoValue(parsed)).toEqual({
+      id: 9007199254740993n,
+      small: 42,
+      nested: [{ big: -9007199254740995n }],
+    });
   });
 });

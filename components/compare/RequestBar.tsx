@@ -132,7 +132,7 @@ export function RequestBar({ side, onFilled }: Props) {
       });
       const data = await res.json();
       if (!res.ok || data?.ok === false) { setError(data?.error ?? "请求失败"); return; }
-      onFilled(JSON.stringify(data.body, null, 2));
+      onFilled(data.bodyText ?? JSON.stringify(data.body, null, 2));
     } catch {
       setError("请求失败，请检查网络或地址");
     } finally {

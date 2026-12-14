@@ -66,7 +66,7 @@ function createPool(conn: DatastoreConnection): Pool {
   const { host, port, database } = parseRdbUri(conn);
   const extra = parseExtra(conn.extraJson);
 
-  return new pg.Pool({
+  const pool = new pg.Pool({
     host,
     port,
     ...(database ? { database } : {}),
@@ -79,6 +79,13 @@ function createPool(conn: DatastoreConnection): Pool {
     max: POOL_SIZE,
     types: rawTextTypes as never,
   });
+
+  // 关键：pg.Pool 空闲连接断链会触发 error 事件，必须监听防止未捕获异常拖垮进程
+  pool.on("error", () => {
+    /* 错误会在下次查询时由 withRdb 感知并重建连接池 */
+  });
+
+  return pool;
 }
 
 function run<T>(conn: DatastoreConnection, fn: (pool: Pool) => Promise<T>): Promise<T> {
