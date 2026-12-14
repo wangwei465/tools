@@ -1,11 +1,19 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useSessionDraft } from "@/components/shell/WorkbenchProvider";
 import { SourceHint } from "@/components/shell/TransferMenu";
 import { FillPanel } from "@/components/sql-kit/FillPanel";
-import { FormatPanel } from "@/components/sql-kit/FormatPanel";
-import { InListPanel } from "@/components/sql-kit/InListPanel";
-import { InsertPanel } from "@/components/sql-kit/InsertPanel";
+
+const FormatPanel = dynamic(() =>
+  import("@/components/sql-kit/FormatPanel").then((m) => m.FormatPanel)
+);
+const InListPanel = dynamic(() =>
+  import("@/components/sql-kit/InListPanel").then((m) => m.InListPanel)
+);
+const InsertPanel = dynamic(() =>
+  import("@/components/sql-kit/InsertPanel").then((m) => m.InsertPanel)
+);
 
 /** 面板注册表：新增面板只需在此追加一条并提供组件。 */
 const TABS = [
@@ -19,11 +27,12 @@ const TABS = [
  * SQL 工具。
  *
  * 单页多标签容器，全部为纯前端文本处理：不连数据库、不执行 SQL、不落库。
- * 所有面板同时挂载、用 CSS 控制显隐——这里的输入往往是大段 SQL 与日志，
- * 切走再切回丢失的代价比多挂几个隐藏节点高得多。
+ * 非首屏面板（尤其是依赖 sql-formatter 的格式化面板）按首次切入动态加载，
+ * 已访问的面板保持挂载并用 hidden 控制显隐，兼顾首屏体积与切走不丢输入。
  */
 export default function SqlKitPage() {
   const [active, setActive] = useSessionDraft<(typeof TABS)[number]["key"]>("sql.active", "fill");
+  const [visited, setVisited] = useSessionDraft<string[]>("sql.visited", ["fill"]);
   const [source] = useSessionDraft("sql.source", "");
 
   return (
@@ -41,7 +50,10 @@ export default function SqlKitPage() {
           <button
             key={t.key}
             className={`sqlk-tab${active === t.key ? " active" : ""}`}
-            onClick={() => setActive(t.key)}
+            onClick={() => {
+              setActive(t.key);
+              setVisited((v) => (v.includes(t.key) ? v : [...v, t.key]));
+            }}
           >
             {t.label}
           </button>
@@ -49,7 +61,7 @@ export default function SqlKitPage() {
       </div>
 
       <div className="sqlk-body">
-        {TABS.map((t) => (
+        {TABS.filter((t) => visited.includes(t.key) || t.key === active).map((t) => (
           <div key={t.key} hidden={active !== t.key}>
             <t.Comp />
           </div>

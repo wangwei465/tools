@@ -17,6 +17,7 @@ interface TreeNode {
   key: string;
   path: string;
   status: NodeStatus;
+  hasChildDiff: boolean;
   leftVal: JsonValue | undefined;
   rightVal: JsonValue | undefined;
   children: TreeNode[];
@@ -29,15 +30,7 @@ function getDiffStatus(path: string, diffMap: Map<string, DiffEntry>): NodeStatu
   return entry.type === "added" ? "added" : entry.type === "removed" ? "removed" : "changed";
 }
 
-/** 判断某路径的任意子路径是否有差异（用于折叠节点的高亮提示）*/
-function hasChildDiff(path: string, diffMap: Map<string, DiffEntry>): boolean {
-  for (const k of diffMap.keys()) {
-    if (k.startsWith(path + ".") || k.startsWith(path + "[")) return true;
-  }
-  return false;
-}
-
-/** 递归构建显示树 */
+/** 递归构建显示树，并自底向上 O(N) 计算子树是否含差异 */
 function buildTree(
   leftVal: JsonValue | undefined,
   rightVal: JsonValue | undefined,
@@ -47,7 +40,15 @@ function buildTree(
 ): TreeNode {
   const displayPath = path === "" ? "(root)" : path;
   const status = getDiffStatus(displayPath, diffMap);
-  const node: TreeNode = { key, path: displayPath, status, leftVal, rightVal, children: [] };
+  const node: TreeNode = {
+    key,
+    path: displayPath,
+    status,
+    hasChildDiff: false,
+    leftVal,
+    rightVal,
+    children: [],
+  };
 
   const allKeys = new Set<string>();
 
@@ -81,6 +82,7 @@ function buildTree(
     }
   }
 
+  node.hasChildDiff = node.children.some((c) => c.status !== "same" || c.hasChildDiff);
   return node;
 }
 
@@ -101,17 +103,14 @@ function fmt(v: JsonValue | undefined): string {
 function TreeNodeRow({
   node,
   depth,
-  diffMap,
 }: {
   node: TreeNode;
   depth: number;
-  diffMap: Map<string, DiffEntry>;
 }) {
   const hasChildren = node.children.length > 0;
   const [open, setOpen] = useState(true);
   const isLeaf = !hasChildren;
   const color = STATUS_COLOR[node.status];
-  const hasDeeperDiff = hasChildDiff(node.path, diffMap);
 
   return (
     <div className="tree-node">
@@ -153,7 +152,7 @@ function TreeNodeRow({
         )}
 
         {/* 折叠时提示有子差异 */}
-        {hasChildren && !open && hasDeeperDiff && (
+        {hasChildren && !open && node.hasChildDiff && (
           <span className="tree-deep-hint">… 含差异</span>
         )}
       </div>
@@ -161,7 +160,7 @@ function TreeNodeRow({
       {hasChildren && open && (
         <div className="tree-children">
           {node.children.map((child, i) => (
-            <TreeNodeRow key={i} node={child} depth={depth + 1} diffMap={diffMap} />
+            <TreeNodeRow key={i} node={child} depth={depth + 1} />
           ))}
         </div>
       )}
@@ -188,7 +187,7 @@ export function DiffTree({ left, right, diffs }: Props) {
   return (
     <div className="diff-tree">
       {(root.children.length ? root.children : [root]).map((child, i) => (
-        <TreeNodeRow key={i} node={child} depth={0} diffMap={diffMap} />
+        <TreeNodeRow key={i} node={child} depth={0} />
       ))}
     </div>
   );

@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from "react";
 import CodeMirror, { EditorView } from "@uiw/react-codemirror";
 import { json, jsonParseLinter } from "@codemirror/lang-json";
 import { linter } from "@codemirror/lint";
+import { cmTheme } from "@/components/shell/cmTheme";
 import { formatJsonText } from "@/lib/shared/json";
 
 interface Props {
@@ -58,24 +59,7 @@ export function CompareEditor({ value, onChange, side, jsonMode }: Props) {
 
   // CodeMirror 扩展：JSON 高亮 + linter（仅 JSON 模式）
   const extensions = useMemo(() => {
-    const base = [
-      EditorView.theme({
-        "&": { background: "var(--bg-input) !important" },
-        ".cm-content": { padding: "12px 0" },
-        ".cm-line": { padding: "0 12px" },
-        ".cm-gutters": {
-          background: "var(--bg-input)",
-          borderRight: "1px solid var(--border)",
-          color: "var(--text-muted)",
-        },
-        ".cm-activeLineGutter": { background: "rgba(255,255,255,0.04)" },
-        ".cm-activeLine": { background: "rgba(255,255,255,0.03)" },
-        ".cm-selectionBackground": {
-          background: "rgba(91,124,250,0.25) !important",
-        },
-        ".cm-cursor": { borderLeftColor: "var(--accent) !important" },
-      }),
-    ];
+    const base = [cmTheme];
     if (jsonMode) {
       return [...base, json(), linter(jsonParseLinter()), EditorView.domEventHandlers({ paste: (_event, view) => {
         setTimeout(() => {

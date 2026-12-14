@@ -1,24 +1,12 @@
 "use client";
 
-import { useState, ReactNode } from "react";
-import CodeMirror, { EditorView, Extension } from "@uiw/react-codemirror";
+import { useMemo, useState, ReactNode } from "react";
+import CodeMirror, { Extension } from "@uiw/react-codemirror";
 import { json } from "@codemirror/lang-json";
+import { cmTheme } from "@/components/shell/cmTheme";
 
-/** 编码转换工具内 CodeMirror 的暗色主题，与 compare / api-client 风格一致。 */
-export const convCmTheme = EditorView.theme({
-  "&": { background: "var(--bg-input) !important" },
-  ".cm-content": { padding: "10px 0" },
-  ".cm-line": { padding: "0 12px" },
-  ".cm-gutters": {
-    background: "var(--bg-input)",
-    borderRight: "1px solid var(--border)",
-    color: "var(--text-muted)",
-  },
-  ".cm-activeLineGutter": { background: "rgba(255,255,255,0.04)" },
-  ".cm-activeLine": { background: "rgba(255,255,255,0.03)" },
-  ".cm-selectionBackground": { background: "rgba(91,124,250,0.25) !important" },
-  ".cm-cursor": { borderLeftColor: "var(--accent) !important" },
-});
+/** 编码转换工具内 CodeMirror 暗色主题（复用全站共享主题）。 */
+export const convCmTheme = cmTheme;
 
 interface CodeAreaProps {
   value: string;
@@ -40,8 +28,10 @@ export function CodeArea({
   placeholder,
   minHeight = "200px",
 }: CodeAreaProps) {
-  const extensions: Extension[] = [convCmTheme];
-  if (jsonMode) extensions.push(json());
+  const extensions = useMemo<Extension[]>(
+    () => (jsonMode ? [convCmTheme, json()] : [convCmTheme]),
+    [jsonMode]
+  );
 
   return (
     <CodeMirror
