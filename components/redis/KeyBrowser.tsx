@@ -109,13 +109,26 @@ function KeyRow({
   );
 }
 
+/** 单次拉取目标键数。 */
+const PAGE_SIZE = 1000;
+
+/** 合并分页结果并按 key 去重（Redis SCAN 跨迭代可能返回重复键）。 */
+function mergeKeys(prev: KeyInfo[], batch: KeyInfo[]): KeyInfo[] {
+  if (prev.length === 0) return batch;
+  const map = new Map<string, KeyInfo>();
+  for (const item of prev) map.set(item.key, item);
+  for (const item of batch) map.set(item.key, item);
+  return [...map.values()];
+}
+
 /**
- * 键浏览器：SCAN 游标分页（前端持有 cursor）+ MATCH 匹配 + 加载更多。
+ * 键浏览器：全库循环 SCAN 游标分页（默认 1000 条/页）+ 模糊/精确匹配 + 继续扫描。
  * 支持「平铺 / 树形」视图切换：两视图共享同一份已加载 keys，树形按分隔符 `:` 组织前缀层级。
  * 每个键展示 类型 + TTL；删除二次确认、只读拦截。
  */
 export function KeyBrowser({ conn, db, refreshToken, selectedKey, onSelectKey, onKeyDeleted }: Props) {
-  const [match, setMatch] = useState("*");
+  const [match, setMatch] = useState("");
+  const [exact, setExact] = useState(false);
   const [keys, setKeys] = useState<KeyInfo[]>([]);
   const [cursor, setCursor] = useState("");
   const [done, setDone] = useState(false);
@@ -127,9 +140,12 @@ export function KeyBrowser({ conn, db, refreshToken, selectedKey, onSelectKey, o
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
 
   const readonly = conn.mode === "readonly";
-  // 以 ref 持有当前 match，避免加载更多时闭包捕获旧值
+  // 以 ref 持有当前检索条件与请求序号，避免闭包陈旧值及并发竞态覆盖
   const matchRef = useRef(match);
   matchRef.current = match;
+  const exactRef = useRef(exact);
+  exactRef.current = exact;
+  const reqSeqRef = useRef(0);
 
   // 树形视图下按已加载 keys 构建前缀树（平铺时不构建，省开销）
   const tree = useMemo(
@@ -138,17 +154,27 @@ export function KeyBrowser({ conn, db, refreshToken, selectedKey, onSelectKey, o
   );
 
   const loadPage = useCallback(
-    async (cursorArg: string, reset: boolean) => {
+    async (cursorArg: string, reset: boolean, exactOverride?: boolean) => {
+      const seq = ++reqSeqRef.current;
       setLoading(true);
       setError("");
-      const r = await redisApi.scanKeys(conn.id, db, matchRef.current, cursorArg);
+      const useExact = exactOverride ?? exactRef.current;
+      const r = await redisApi.scanKeys(
+        conn.id,
+        db,
+        matchRef.current,
+        cursorArg,
+        PAGE_SIZE,
+        useExact
+      );
+      if (seq !== reqSeqRef.current) return;
       if (!r.ok) {
         setError(r.error ?? "扫描失败");
         setLoading(false);
         return;
       }
       const batch = r.keys ?? [];
-      setKeys((prev) => (reset ? batch : [...prev, ...batch]));
+      setKeys((prev) => (reset ? mergeKeys([], batch) : mergeKeys(prev, batch)));
       setCursor(r.nextCursor ?? "");
       setDone((r.nextCursor ?? "") === "");
       setLoading(false);
@@ -166,12 +192,22 @@ export function KeyBrowser({ conn, db, refreshToken, selectedKey, onSelectKey, o
     void loadPage("", true);
   }, [conn.id, refreshToken, loadPage]);
 
-  const search = () => {
+  const search = (nextExact?: boolean) => {
     setKeys([]);
     setCursor("");
     setDone(false);
     setExpanded(new Set());
-    void loadPage("", true);
+    void loadPage("", true, nextExact);
+  };
+
+  const toggleExact = () => {
+    const next = !exact;
+    setExact(next);
+    exactRef.current = next;
+    // 输入区有关键词时切换模式立刻重查，避免显示旧模式结果
+    if (matchRef.current.trim()) {
+      search(next);
+    }
   };
 
   const doDelete = async (key: string) => {
@@ -253,9 +289,22 @@ export function KeyBrowser({ conn, db, refreshToken, selectedKey, onSelectKey, o
           value={match}
           onChange={(e) => setMatch(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && search()}
-          placeholder="匹配模式，如 user:*"
+          placeholder={exact ? "精确键名，如 user:1001" : "模糊搜索，如 order 或 user:*"}
         />
-        <button className="redis-btn-ghost" onClick={search} disabled={loading}>
+        <button
+          type="button"
+          className={`redis-kb-exact${exact ? " active" : ""}`}
+          onClick={toggleExact}
+          disabled={loading}
+          title={
+            exact
+              ? "精确匹配（已开启）：按完整键名 O(1) 查找"
+              : "精确匹配（未开启）：默认按 *关键词* 全库模糊扫描，输入含通配符则按 glob 匹配"
+          }
+        >
+          精确
+        </button>
+        <button className="redis-btn-ghost" onClick={() => search()} disabled={loading}>
           扫描
         </button>
         <div className="redis-kb-seg-toggle">
@@ -296,18 +345,27 @@ export function KeyBrowser({ conn, db, refreshToken, selectedKey, onSelectKey, o
             ))
           : renderNodes(tree, 0, "")}
 
-        {keys.length === 0 && !loading && <div className="redis-kb-empty">无匹配的键</div>}
+        {keys.length === 0 && !loading && (
+          <div className="redis-kb-empty">
+            {done ? "无匹配的键" : "本轮扫描未命中（仍有未扫描区域），可点击下方「继续扫描」"}
+          </div>
+        )}
       </div>
 
       <div className="redis-kb-footer">
         {loading ? (
-          <span className="redis-kb-hint">加载中…</span>
+          <span className="redis-kb-hint">扫描中…</span>
         ) : done ? (
-          <span className="redis-kb-hint">已加载 {keys.length} 个键（遍历完成）</span>
+          <span className="redis-kb-hint">
+            已加载 {keys.length} 个键（{exact && match.trim() ? "精确查找完成" : "全库扫描完成"}）
+          </span>
         ) : (
-          <button className="redis-btn-ghost" onClick={() => loadPage(cursor, false)}>
-            加载更多
-          </button>
+          <>
+            <span className="redis-kb-hint">已加载 {keys.length} 个键</span>
+            <button className="redis-btn-ghost" onClick={() => loadPage(cursor, false)}>
+              继续扫描
+            </button>
+          </>
         )}
       </div>
     </div>

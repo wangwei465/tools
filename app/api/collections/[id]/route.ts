@@ -36,7 +36,14 @@ export async function PATCH(request: Request, { params }: Ctx) {
     updateNodeDefinition(id, body.definition as RequestDraft);
   }
   if (body.move !== undefined) {
-    moveNode(id, body.move.parentId ?? null, Number(body.move.sortOrder) || 0);
+    try {
+      moveNode(id, body.move.parentId ?? null, Number(body.move.sortOrder) || 0);
+    } catch (err) {
+      return NextResponse.json(
+        { ok: false, error: err instanceof Error ? err.message : "移动节点失败" },
+        { status: 400 }
+      );
+    }
   }
 
   return NextResponse.json({ ok: true });

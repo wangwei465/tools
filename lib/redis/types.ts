@@ -19,6 +19,9 @@ export interface RedisNode {
   port: number;
 }
 
+/** 列表与编辑接口返回的脱敏密码占位符（与 datastore 保持一致）。 */
+export const REDIS_MASKED_SECRET = "••••••••";
+
 /** 连接配置（对应 redis_connections 一行）。 */
 export interface RedisConnection {
   id: number;
@@ -26,7 +29,7 @@ export interface RedisConnection {
   type: RedisConnType;
   nodes: RedisNode[];
   masterName: string; // 仅 sentinel 使用
-  password: string; // 明文存储（本地自用）
+  password: string; // 列表接口脱敏为 REDIS_MASKED_SECRET；服务端建连取库内明文
   db: number; // standalone / sentinel 使用；cluster 忽略
   env: RedisEnv;
   mode: RedisMode;

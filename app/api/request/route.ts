@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { WireEnvelope, WireBody } from "@/components/api-client/types";
+import { getTimeoutMs } from "@/lib/db";
 import { fetchText } from "@/lib/shared/http";
 
 /**
@@ -17,8 +18,6 @@ import { fetchText } from "@/lib/shared/http";
 
 /** 响应体大小上限（字节）。 */
 const MAX_BYTES = 10 * 1024 * 1024;
-/** 请求超时（毫秒）。 */
-const TIMEOUT_MS = 60 * 1000;
 
 const ALLOWED_METHODS = new Set([
   "GET",
@@ -64,7 +63,8 @@ export async function POST(request: Request) {
     body = buildBody(bodyType, env.body, headers);
   }
 
-  // 4. 发起请求（AbortController 超时 + 打点计时）
+  // 4. 发起请求（AbortController 超时 + 打点计时，复用全局超时配置）
+  const timeoutMs = getTimeoutMs();
   let result: Awaited<ReturnType<typeof fetchText>>;
   try {
     result = await fetchText(url, {
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
       headers,
       body,
       redirect: "follow",
-    }, { signal: request.signal, timeoutMs: TIMEOUT_MS, maxBytes: MAX_BYTES });
+    }, { signal: request.signal, timeoutMs, maxBytes: MAX_BYTES });
   } catch (err) {
     return NextResponse.json(
       { ok: false, error: err instanceof Error ? err.message : "请求目标地址失败" },
@@ -81,11 +81,18 @@ export async function POST(request: Request) {
   }
   const { response: upstream, body: text, timeMs, ttfbMs, size } = result;
 
-  // 6. 响应 Header → 普通对象
+  // 6. 响应 Header → 普通对象（多条 Set-Cookie 使用 getSetCookie 完整保留）
   const respHeaders: Record<string, string> = {};
   upstream.headers.forEach((v, k) => {
     respHeaders[k] = v;
   });
+  const setCookies =
+    typeof upstream.headers.getSetCookie === "function"
+      ? upstream.headers.getSetCookie()
+      : [];
+  if (setCookies.length > 0) {
+    respHeaders["set-cookie"] = setCookies.join(", ");
+  }
 
   // 7. 原样返回（非 2xx 也在此正常返回，不判失败）
   return NextResponse.json({

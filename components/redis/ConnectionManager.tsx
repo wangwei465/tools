@@ -145,7 +145,10 @@ export function ConnectionManager({ open, connections, onClose, onChanged }: Pro
     setTesting(true);
     setTestMsg(null);
     try {
-      const r = await redisApi.testConnection(toInput(form));
+      const r = await redisApi.testConnection({
+        ...toInput(form),
+        ...(form.id != null ? { id: form.id } : {}),
+      });
       setTestMsg(
         r.ok
           ? { ok: true, text: `连接成功（${r.latencyMs ?? "?"}ms）` }
@@ -316,7 +319,7 @@ export function ConnectionManager({ open, connections, onClose, onChanged }: Pro
 
             <div className="redis-field-row">
               <div className="redis-field" style={{ flex: 2 }}>
-                <label>密码（明文存储）</label>
+                <label>密码（编辑时保持占位符即不修改）</label>
                 <input
                   type="password"
                   value={form.password}
