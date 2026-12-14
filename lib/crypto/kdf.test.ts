@@ -1,5 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { derive } from "./kdf";
+import {
+  derive,
+  deriveAsync,
+  MAX_KEY_LENGTH,
+  MAX_PBKDF2_ITERATIONS,
+  MAX_SCRYPT_COST,
+} from "./kdf";
 
 /**
  * 密钥派生测试。
@@ -124,5 +130,27 @@ describe("公共校验", () => {
     const r = derive({ ...base, algorithm: "bcrypt" as any });
     expect(r.ok).toBe(false);
     expect(r.error).toContain("不受支持");
+  });
+
+  it("超过计算量上限时直接拦截，防阻塞与 OOM", () => {
+    expect(
+      derive({ ...base, algorithm: "pbkdf2", iterations: MAX_PBKDF2_ITERATIONS + 1 }).ok
+    ).toBe(false);
+    expect(
+      derive({ ...base, algorithm: "scrypt", cost: MAX_SCRYPT_COST * 2 }).ok
+    ).toBe(false);
+    expect(
+      derive({ ...base, algorithm: "pbkdf2", iterations: 10, keyLength: MAX_KEY_LENGTH + 1 }).ok
+    ).toBe(false);
+  });
+
+  it("deriveAsync 与同步 derive 产出一致结果", async () => {
+    const syncPbkdf2 = derive({ ...base, algorithm: "pbkdf2", iterations: 100 });
+    const asyncPbkdf2 = await deriveAsync({ ...base, algorithm: "pbkdf2", iterations: 100 });
+    expect(asyncPbkdf2).toEqual(syncPbkdf2);
+
+    const syncScrypt = derive({ ...base, algorithm: "scrypt", cost: 1024 });
+    const asyncScrypt = await deriveAsync({ ...base, algorithm: "scrypt", cost: 1024 });
+    expect(asyncScrypt).toEqual(syncScrypt);
   });
 });
