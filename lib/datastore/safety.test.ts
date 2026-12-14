@@ -138,6 +138,34 @@ describe("classifyMongoOperation", () => {
   it("未知操作名保守按写处理", () => {
     expect(classifyMongoOperation("mapReduce")).toMatchObject({ write: true, dangerous: false });
   });
+
+  describe("aggregate 写阶段检测", () => {
+    it("普通聚合管道为只读", () => {
+      expect(
+        classifyMongoOperation("aggregate", undefined, [
+          { $match: { status: "ok" } },
+          { $limit: 10 },
+        ])
+      ).toMatchObject({ write: false, dangerous: false });
+    });
+
+    it("含 $out 阶段升级为危险写（只读拦截 + 读写需确认）", () => {
+      const cls = classifyMongoOperation("aggregate", undefined, [
+        { $match: {} },
+        { $out: "target_coll" },
+      ]);
+      expect(cls).toMatchObject({ write: true, dangerous: true });
+      expect(cls.reason).toContain("$out");
+    });
+
+    it("含 $merge 阶段升级为危险写", () => {
+      const cls = classifyMongoOperation("aggregate", undefined, [
+        { $merge: { into: "target_coll" } },
+      ]);
+      expect(cls).toMatchObject({ write: true, dangerous: true });
+      expect(cls.reason).toContain("$merge");
+    });
+  });
 });
 
 describe("gateOperation", () => {

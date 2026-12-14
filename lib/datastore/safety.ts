@@ -145,16 +145,45 @@ function isEmptyFilter(filter: unknown): boolean {
 /** 过滤条件为空时升级为危险的批量操作。 */
 const MONGO_BULK_OPS = new Set(["deleteMany", "updateMany"]);
 
+/** 检查聚合管道中是否包含会写集合的阶段（$out / $merge）。 */
+function findAggregateWriteStage(pipeline: unknown): "$out" | "$merge" | null {
+  if (!Array.isArray(pipeline)) return null;
+  for (const stage of pipeline) {
+    if (!stage || typeof stage !== "object" || Array.isArray(stage)) continue;
+    const keys = Object.keys(stage as Record<string, unknown>);
+    if (keys.includes("$out")) return "$out";
+    if (keys.includes("$merge")) return "$merge";
+  }
+  return null;
+}
+
 /**
  * 判定 MongoDB 操作性质。
  *
+ * `aggregate` 含 `$out` / `$merge` 阶段时会写库/覆写目标集合，判为危险写。
  * `deleteMany` / `updateMany` 在过滤条件为空对象时升级为危险——这是 Mongo
  * 特有的「全表误伤」模式；带条件时为普通写，读写模式下无需二次确认。
  * 未收录的操作名按写处理（保守兜底：操作名来自本工具自身的封闭枚举，
  * 出现未知值意味着调用方有误，不应放行）。
  */
-export function classifyMongoOperation(op: string, filter?: unknown): OperationClass {
+export function classifyMongoOperation(
+  op: string,
+  filter?: unknown,
+  pipeline?: unknown
+): OperationClass {
   const name = (op || "").trim();
+
+  if (name === "aggregate") {
+    const writeStage = findAggregateWriteStage(pipeline);
+    if (writeStage) {
+      return {
+        write: true,
+        dangerous: true,
+        reason: `aggregate 管道包含 ${writeStage} 阶段，会写入或覆写目标集合`,
+      };
+    }
+    return READONLY;
+  }
 
   if (MONGO_READ_OPS.has(name)) return READONLY;
 

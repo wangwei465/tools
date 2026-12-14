@@ -250,6 +250,15 @@ describe("classifySqlOperation", () => {
       });
     });
 
+    it("WITH CTE 内的 SELECT … INTO 同样判为写", () => {
+      expect(
+        classifySqlOperation("WITH tmp AS (SELECT 1) SELECT * INTO backup FROM tmp")
+      ).toMatchObject({
+        write: true,
+        dangerous: false,
+      });
+    });
+
     it("字面量里的 for update 不触发行锁判定", () => {
       expect(classifySqlOperation("SELECT * FROM t WHERE s = 'for update'")).toMatchObject({
         write: false,

@@ -16,6 +16,9 @@ import { parseJsonText, stringifyJson } from "@/lib/shared/json";
 /** 默认请求超时：排查工具宁可快速失败也不让页面长时间空转。 */
 const DEFAULT_TIMEOUT_MS = 15000;
 
+/** 单次 ES 响应体上限（10MB），防止超大搜索响应撑爆服务端内存。 */
+const ES_MAX_BYTES = 10 * 1024 * 1024;
+
 /** 一次 ES 请求的结果（HTTP 层成功即返回，业务错误由调用方按 status 判读）。 */
 export interface EsResponse {
   ok: boolean;
@@ -83,11 +86,20 @@ export async function esRequest(
   method: string,
   path: string,
   body?: unknown,
-  timeoutMs = DEFAULT_TIMEOUT_MS
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  signal?: AbortSignal
 ): Promise<EsResponse> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const onAbort = () => controller.abort();
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (signal?.aborted) controller.abort();
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   const start = Date.now();
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
 
   try {
     const res = await fetch(joinEsUrl(conn.uri, path), {
@@ -101,7 +113,22 @@ export async function esRequest(
       signal: controller.signal,
     });
 
-    const text = await res.text();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    if (res.body) {
+      reader = res.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > ES_MAX_BYTES) {
+          controller.abort();
+          throw new Error(`响应体超过大小上限（${ES_MAX_BYTES / 1024 / 1024}MB）`);
+        }
+        chunks.push(value);
+      }
+    }
+    const text = Buffer.concat(chunks).toString("utf-8");
     let parsed: unknown = text;
     try {
       parsed = text ? parseJsonText(text) : null;
@@ -110,9 +137,17 @@ export async function esRequest(
     }
     return { ok: res.ok, status: res.status, body: parsed, tookMs: Date.now() - start };
   } catch (err) {
+    if (err instanceof Error && err.message.includes("响应体超过大小上限")) throw err;
+    if (timedOut) throw new Error(`请求超时（>${Math.round(timeoutMs / 1000)}s）`);
+    if (signal?.aborted) throw new Error("请求已取消");
     throw new Error(normalizeFetchError(err, timeoutMs));
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+    if (reader) {
+      await reader.cancel().catch(() => {});
+      reader.releaseLock();
+    }
   }
 }
 
@@ -158,7 +193,7 @@ function extractEsErrorDetail(body: unknown): string {
     if (e.type) return e.type;
   }
   try {
-    return JSON.stringify(body).slice(0, 500);
+    return stringifyJson(body).slice(0, 500);
   } catch {
     return "";
   }
